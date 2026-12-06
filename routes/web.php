@@ -115,6 +115,9 @@ Route::middleware('auth')->group(function () {
         Route::get('/transaksi/{transaksi}/qris/status', [TransaksiController::class, 'statusQris'])
             ->middleware('throttle:120,1')
             ->name('transaksi.qris.status');
+        // Kirim QRIS & Nota ke WhatsApp via Fonnte
+        Route::post('/transaksi/{transaksi}/whatsapp', [TransaksiController::class, 'sendWhatsApp'])
+            ->name('transaksi.whatsapp');
 
         // Modul Stok & Pembelian Bahan
         Route::get('/stok', [BahanController::class, 'index'])->name('stok.index');

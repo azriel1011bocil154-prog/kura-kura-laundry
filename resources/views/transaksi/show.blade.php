@@ -281,7 +281,6 @@
                                 <label class="form-label small fw-semibold">Metode <span class="text-danger">*</span></label>
                                 <select name="metode_pembayaran" id="selectMetodeBayar" class="form-select" required>
                                     <option value="Tunai" selected>Tunai (Manual)</option>
-                                    <option value="Transfer">Transfer (Manual)</option>
                                     <option value="QRIS">{{ filled(config('services.midtrans.server_key')) ? 'QRIS (Otomatis)' : 'QR Demo' }}</option>
                                 </select>
                             </div>
@@ -387,6 +386,7 @@ document.addEventListener('DOMContentLoaded', function () {
     const linkPrint = document.getElementById('linkPrintNotaQris');
     const sisaAktual = {{ (int) round($sisaAktual) }};
     const gatewayConfigured = @json((bool) config('services.midtrans.server_key'));
+    let dpLocked = false;
 
     function updatePrintNominal() {
         if (!linkPrint || !inputNominal.value) return;
@@ -414,10 +414,11 @@ document.addEventListener('DOMContentLoaded', function () {
             inputQris.value = inputNominal.value;
             formQris.requestSubmit();
         }
-        // Tunai/Transfer: biarkan form submit normal
+        // Tunai: biarkan form submit normal
     });
 
     radiosMode.forEach(radio => radio.addEventListener('change', function () {
+        dpLocked = false;
         if (this.value === 'lunas') {
             inputNominal.value = sisaAktual;
             inputNominal.readOnly = true;
@@ -431,11 +432,30 @@ document.addEventListener('DOMContentLoaded', function () {
         }
         updatePrintNominal();
     }));
+
+    // DP Bebas: kunci nominal setelah user input (on blur)
+    inputNominal.addEventListener('blur', function () {
+        const isDpMode = document.querySelector('input[name="mode_bayar_ui"]:checked')?.value === 'dp';
+        if (isDpMode && this.value && !dpLocked) {
+            this.readOnly = true;
+            dpLocked = true;
+            this.style.backgroundColor = '#f8f9fa';
+        }
+    });
+
+    // Reset lock saat ganti mode atau focus ulang (untuk koreksi)
+    inputNominal.addEventListener('focus', function () {
+        const isDpMode = document.querySelector('input[name="mode_bayar_ui"]:checked')?.value === 'dp';
+        if (isDpMode && dpLocked) {
+            // Biarkan readOnly, tapi bisa dikoreksi kalo perlu
+        }
+    });
+
     inputNominal.addEventListener('input', updatePrintNominal);
 });
 
 // ==========================================================
-// QRIS Dinamis via Midtrans Gateway
+// QRIS Dinamis via Midtrans Gateway — Auto-generate on select
 // ==========================================================
 (function () {
     const transaksiId = {{ $transaksi->id_transaksi }};
@@ -443,7 +463,6 @@ document.addEventListener('DOMContentLoaded', function () {
     const urlGenerate = '{{ route('transaksi.qris.generate', $transaksi->id_transaksi) }}';
     const urlStatus = '{{ route('transaksi.qris.status', $transaksi->id_transaksi) }}';
 
-    const btnBuat = document.getElementById('btnBuatQrisGateway');
     const formQris = document.getElementById('formQrisGateway');
     const inputNominal = document.getElementById('inputNominalQrisGateway');
     const areaQris = document.getElementById('qrisGatewayArea');
@@ -456,11 +475,13 @@ document.addEventListener('DOMContentLoaded', function () {
     const elCountdown = document.getElementById('qrisGatewayCountdown');
     const elBadge = document.getElementById('qrisGatewayBadge');
     const gatewayConfigured = @json((bool) config('services.midtrans.server_key'));
+    const whatsappUrl = '{{ route('transaksi.whatsapp', $transaksi->id_transaksi) }}'; // akan dibuat
 
     let pollingTimer = null;
     let currentOrderId = null;
+    let qrisGenerated = false;
 
-    if (!btnBuat || !formQris) return;
+    if (!formQris) return;
 
     function formatRupiah(num) {
         return 'Rp ' + Math.round(num).toLocaleString('id-ID');
@@ -554,7 +575,9 @@ document.addEventListener('DOMContentLoaded', function () {
                 if (data.status === 'paid') {
                     setBadge('paid');
                     stopPolling();
-                    setTimeout(() => location.reload(), 1500);
+                    // Tambahkan tombol Kirim WA jika belum ada
+                    addWhatsAppButton(data);
+                    setTimeout(() => location.reload(), 2000);
                 } else if (data.status === 'expired') {
                     setBadge('expired');
                     stopPolling();
@@ -568,14 +591,34 @@ document.addEventListener('DOMContentLoaded', function () {
             .catch(() => {});
     }
 
-    btnBuat.addEventListener('click', function () {
-        formQris.classList.remove('d-none');
-        btnBuat.classList.add('d-none');
-        hideError();
-    });
+    function addWhatsAppButton(data) {
+        if (document.getElementById('btnKirimWaQris')) return;
+        const btn = document.createElement('button');
+        btn.id = 'btnKirimWaQris';
+        btn.type = 'button';
+        btn.className = 'btn btn-success btn-sm w-100 mt-2';
+        btn.innerHTML = '<i class="bi bi-whatsapp me-1"></i>Kirim QRIS & Nota ke WhatsApp';
+        btn.onclick = function() {
+            fetch(whatsappUrl, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRF-TOKEN': '{{ csrf_token() }}',
+                    'Accept': 'application/json'
+                },
+                body: JSON.stringify({ order_id: currentOrderId })
+            }).then(r => r.json()).then(res => {
+                if (res.success) {
+                    alert('Berhasil dikirim ke WhatsApp pelanggan!');
+                } else {
+                    alert('Gagal kirim WA: ' + (res.message || 'Unknown error'));
+                }
+            });
+        };
+        areaQris.appendChild(btn);
+    }
 
-    formQris.addEventListener('submit', function (e) {
-        e.preventDefault();
+    function generateQris() {
         hideError();
         const nominal = parseFloat(inputNominal.value);
         if (!nominal || nominal <= 0 || nominal > sisaAktual + 0.01) {
@@ -608,6 +651,7 @@ document.addEventListener('DOMContentLoaded', function () {
                 return;
             }
             currentOrderId = data.order_id;
+            qrisGenerated = true;
             qrCodeContainer.innerHTML = '';
             if (data.qr_string && typeof QRCode !== 'undefined') {
                 new QRCode(qrCodeContainer, {
@@ -640,15 +684,31 @@ document.addEventListener('DOMContentLoaded', function () {
             loadingQris.classList.add('d-none');
             showError('Terjadi kesalahan jaringan. Silakan coba lagi.');
         });
+    }
+
+    // Auto-generate QRIS saat pilih metode QRIS
+    const selectMetode = document.getElementById('selectMetodeBayar');
+    selectMetode.addEventListener('change', function () {
+        if (this.value === 'QRIS' && !qrisGenerated) {
+            inputNominal.value = inputNominal.value || Math.round(sisaAktual);
+            formQris.classList.remove('d-none');
+            generateQris();
+        }
     });
 
+    // Jika sudah ada nominal di session (dari redirect), generate otomatis
     const nominalAwal = @json(session('qris_amount'));
     if (nominalAwal !== null) {
         formQris.classList.remove('d-none');
-        btnBuat.classList.add('d-none');
         inputNominal.value = nominalAwal;
-        formQris.requestSubmit();
+        generateQris();
     }
+
+    // Form submit manual (fallback)
+    formQris.addEventListener('submit', function (e) {
+        e.preventDefault();
+        generateQris();
+    });
 })();
 </script>
 @endpush

@@ -15,6 +15,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
@@ -212,6 +213,7 @@ class TransaksiController extends Controller
             'qrisPayload' => $qrisPayload,
             'qrisUrl'     => $qrisUrl,
             'isDemoQris'  => $isDemoQris,
+            'hasJumlahBayar' => $request->has('jumlah_bayar'),
         ]);
     }
 
@@ -378,5 +380,114 @@ class TransaksiController extends Controller
             'qr_url'     => $qris->qr_url,
             'qr_string'  => $qris->qr_string,
         ]);
+    }
+
+    /**
+     * sendWhatsApp: Kirim QRIS & Nota ke WhatsApp pelanggan via Fonnte.
+     */
+    public function sendWhatsApp(Request $request, Transaksi $transaksi): JsonResponse
+    {
+        $request->validate([
+            'order_id' => 'required|string',
+        ]);
+
+        $qris = $transaksi->qrisTransaksi()->where('order_id', $request->order_id)->first();
+
+        if (! $qris) {
+            return response()->json(['success' => false, 'message' => 'QRIS tidak ditemukan.'], 404);
+        }
+
+        if ($qris->status !== QrisTransaksi::STATUS_PAID) {
+            return response()->json(['success' => false, 'message' => 'QRIS belum dibayar.'], 400);
+        }
+
+        $pelanggan = $transaksi->pelanggan;
+        $noTelepon = $pelanggan->no_telepon ?? '';
+
+        if (! $noTelepon) {
+            return response()->json(['success' => false, 'message' => 'Nomor telepon pelanggan tidak tersedia.'], 400);
+        }
+
+        // Format nomor ke format internasional (62xxx)
+        $phone = $this->formatPhoneNumber($noTelepon);
+
+        // Generate URL nota untuk dikirim
+        $notaUrl = route('transaksi.print', ['transaksi' => $transaksi->id_transaksi, 'jumlah_bayar' => $qris->amount]);
+
+        // Kirim gambar QRIS via Fonnte
+        $qrImageUrl = $qris->qr_url ?: null;
+        $caption = $this->buildWhatsAppCaption($transaksi, $qris);
+
+        try {
+            $fonnteToken = config('services.fonnte.token') ?? env('FONNTE_TOKEN');
+            $fonnteUrl = config('services.fonnte.url') ?? env('FONNTE_API_URL', 'https://api.fonnte.com/send');
+
+            if (! $fonnteToken) {
+                return response()->json(['success' => false, 'message' => 'Fonnte token tidak dikonfigurasi.'], 500);
+            }
+
+            $payload = [
+                'target' => $phone,
+                'message' => $caption,
+            ];
+
+            if ($qrImageUrl) {
+                $payload['url'] = $qrImageUrl;
+                $payload['filename'] = 'QRIS-' . $transaksi->no_nota . '.png';
+            }
+
+            $response = Http::withHeaders([
+                'Authorization' => $fonnteToken,
+            ])->timeout(15)->post($fonnteUrl, $payload);
+
+            if ($response->successful()) {
+                $data = $response->json();
+                if (isset($data['status']) && $data['status'] === true) {
+                    return response()->json(['success' => true, 'message' => 'Berhasil dikirim ke WhatsApp.']);
+                }
+            }
+
+            return response()->json([
+                'success' => false,
+                'message' => 'Gagal kirim WA: ' . ($response->json()['reason'] ?? $response->body()),
+            ], 500);
+
+        } catch (\Exception $e) {
+            return response()->json(['success' => false, 'message' => 'Error: ' . $e->getMessage()], 500);
+        }
+    }
+
+    private function formatPhoneNumber(string $phone): string
+    {
+        $phone = preg_replace('/[^0-9]/', '', $phone);
+        if (str_starts_with($phone, '0')) {
+            $phone = '62' . substr($phone, 1);
+        } elseif (! str_starts_with($phone, '62')) {
+            $phone = '62' . $phone;
+        }
+        return $phone;
+    }
+
+    private function buildWhatsAppCaption(Transaksi $transaksi, QrisTransaksi $qris): string
+    {
+        $lines = [];
+        $lines[] = "🧺 *KURA KURA LAUNDRY*";
+        $lines[] = "━━━━━━━━━━━━━━━━━━";
+        $lines[] = "📋 *Nota:* {$transaksi->no_nota}";
+        $lines[] = "👤 *Pelanggan:* {$transaksi->pelanggan->nama}";
+        $lines[] = "📅 *Tanggal:* " . $transaksi->tanggal_transaksi?->format('d/m/Y H:i');
+        $lines[] = "━━━━━━━━━━━━━━━━━━";
+        $lines[] = "💰 *PEMBAYARAN LUNAS*";
+        $lines[] = "💵 Nominal: Rp " . number_format($qris->amount, 0, ',', '.');
+        $lines[] = "📱 Metode: QRIS";
+        $lines[] = "✅ Status: *SUDAH DIBAYAR*";
+        $lines[] = "⏰ Waktu: " . ($qris->paid_at?->format('d/m/Y H:i') ?? 'baru saja');
+        $lines[] = "━━━━━━━━━━━━━━━━━━";
+        $lines[] = "📄 Nota lengkap: " . route('transaksi.print', ['transaksi' => $transaksi->id_transaksi, 'jumlah_bayar' => $qris->amount]);
+        $lines[] = "";
+        $lines[] = "Terima kasih telah percaya! 🙏";
+        $lines[] = "_Kura Kura Laundry - Subang_";
+
+        return implode("\n", $lines);
     }
 }

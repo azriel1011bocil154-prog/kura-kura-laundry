@@ -173,7 +173,7 @@
             <span class="badge bg-{{ $transaksi->status_pembayaran_badge_color }}">{{ strtoupper($transaksi->status_pembayaran) }}</span>
         </div>
 
-        @if($request->has('jumlah_bayar') || $qrisAktif)
+        @if($hasJumlahBayar || $qrisAktif)
             <div class="qris-box">
                 @if($isDemoQris)
                     <div class="fw-bold small text-warning-emphasis">

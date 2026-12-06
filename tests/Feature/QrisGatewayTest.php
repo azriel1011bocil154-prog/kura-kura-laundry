@@ -1048,4 +1048,167 @@ class QrisGatewayTest extends TestCase
         $this->assertGuest();
         $this->assertDatabaseCount('qris_transaksi', 0);
     }
+
+    public function test_alur_bayar_nanti_ke_tunai_dp_lalu_qris_pelunasan(): void
+    {
+        $user = $this->createUser();
+        $transaksi = $this->createTransaksiBelumBayar($user);
+
+        // 1. Bayar DP awal pakai Tunai
+        $this->actingAs($user)
+            ->withoutMiddleware(VerifyCsrfToken::class)
+            ->post(route('pembayaran.store', $transaksi->id_transaksi), [
+                'jumlah_bayar' => 30000,
+                'metode_pembayaran' => 'Tunai',
+                'tanggal_bayar' => now()->format('Y-m-d\TH:i'),
+                'keterangan' => 'DP awal tunai',
+            ])
+            ->assertRedirect();
+
+        $this->assertDatabaseHas('transaksi', [
+            'id_transaksi' => $transaksi->id_transaksi,
+            'total_bayar' => 30000,
+            'sisa_tagihan' => 50000,
+            'status_pembayaran' => Transaksi::BAYAR_DP,
+        ]);
+
+        // 2. Pelunasan sisa pakai QRIS
+        Http::fake([
+            'api.sandbox.midtrans.com/v2/charge' => Http::response(
+                $this->fakeChargeResponse('QRIS-E2E-TUNAI-DP', 50000),
+                201
+            ),
+        ]);
+
+        $qrisRes = $this->actingAs($user)
+            ->withoutMiddleware(VerifyCsrfToken::class)
+            ->postJson(route('transaksi.qris.generate', $transaksi->id_transaksi), [
+                'jumlah_bayar' => 50000,
+            ]);
+        $qrisRes->assertOk()->assertJson(['amount' => 50000]);
+
+        $this->actingAs($user)
+            ->withoutMiddleware(VerifyCsrfToken::class)
+            ->postJson(route('transaksi.qris.manual-confirm', $transaksi->id_transaksi), [
+                'order_id' => $qrisRes->json('order_id'),
+                'confirmed' => true,
+            ])
+            ->assertOk();
+
+        $this->assertDatabaseHas('transaksi', [
+            'id_transaksi' => $transaksi->id_transaksi,
+            'total_bayar' => 80000,
+            'sisa_tagihan' => 0,
+            'status_pembayaran' => Transaksi::BAYAR_LUNAS,
+        ]);
+        $this->assertDatabaseCount('pembayaran', 2);
+    }
+
+    public function test_alur_bayar_nanti_ke_qris_dp_lalu_tunai_pelunasan(): void
+    {
+        $user = $this->createUser();
+        $transaksi = $this->createTransaksiBelumBayar($user);
+
+        Http::fake([
+            'api.sandbox.midtrans.com/v2/charge' => Http::response(
+                $this->fakeChargeResponse('QRIS-E2E-QRIS-DP', 30000),
+                201
+            ),
+        ]);
+
+        // 1. Buat QRIS DP 30.000 & konfirmasi kasir
+        $qrisRes = $this->actingAs($user)
+            ->withoutMiddleware(VerifyCsrfToken::class)
+            ->postJson(route('transaksi.qris.generate', $transaksi->id_transaksi), [
+                'jumlah_bayar' => 30000,
+            ]);
+        $qrisRes->assertOk();
+
+        $this->actingAs($user)
+            ->withoutMiddleware(VerifyCsrfToken::class)
+            ->postJson(route('transaksi.qris.manual-confirm', $transaksi->id_transaksi), [
+                'order_id' => $qrisRes->json('order_id'),
+                'confirmed' => true,
+            ])
+            ->assertOk();
+
+        // 2. Pelunasan sisa 50.000 pakai Tunai
+        $this->actingAs($user)
+            ->withoutMiddleware(VerifyCsrfToken::class)
+            ->post(route('pembayaran.store', $transaksi->id_transaksi), [
+                'jumlah_bayar' => 50000,
+                'metode_pembayaran' => 'Tunai',
+                'tanggal_bayar' => now()->format('Y-m-d\TH:i'),
+                'keterangan' => 'Pelunasan tunai',
+            ])
+            ->assertRedirect();
+
+        $this->assertDatabaseHas('transaksi', [
+            'id_transaksi' => $transaksi->id_transaksi,
+            'total_bayar' => 80000,
+            'sisa_tagihan' => 0,
+            'status_pembayaran' => Transaksi::BAYAR_LUNAS,
+        ]);
+        $this->assertDatabaseCount('pembayaran', 2);
+    }
+
+    public function test_alur_qris_dp_lalu_qris_pelunasan_via_webhook(): void
+    {
+        $user = $this->createUser();
+        $transaksi = $this->createTransaksiBelumBayar($user);
+
+        Http::fake([
+            'api.sandbox.midtrans.com/v2/charge' => Http::sequence()
+                ->push($this->fakeChargeResponse('QRIS-WH-DP', 30000), 201)
+                ->push($this->fakeChargeResponse('QRIS-WH-LUNAS', 50000), 201),
+        ]);
+
+        $dpRes = $this->actingAs($user)
+            ->withoutMiddleware(VerifyCsrfToken::class)
+            ->postJson(route('transaksi.qris.generate', $transaksi->id_transaksi), ['jumlah_bayar' => 30000])
+            ->assertOk();
+
+        $this->withoutMiddleware(VerifyCsrfToken::class)
+            ->postJson(route('qris.callback'), $this->fakeWebhookPayload($dpRes->json('order_id'), 'settlement', 'accept', '30000'))
+            ->assertOk();
+
+        $lunasRes = $this->actingAs($user)
+            ->withoutMiddleware(VerifyCsrfToken::class)
+            ->postJson(route('transaksi.qris.generate', $transaksi->id_transaksi), ['jumlah_bayar' => 50000])
+            ->assertOk();
+
+        $this->withoutMiddleware(VerifyCsrfToken::class)
+            ->postJson(route('qris.callback'), $this->fakeWebhookPayload($lunasRes->json('order_id'), 'settlement', 'accept', '50000'))
+            ->assertOk();
+
+        $this->assertDatabaseHas('transaksi', [
+            'id_transaksi' => $transaksi->id_transaksi,
+            'total_bayar' => 80000,
+            'sisa_tagihan' => 0,
+            'status_pembayaran' => Transaksi::BAYAR_LUNAS,
+        ]);
+        $this->assertDatabaseCount('pembayaran', 2);
+    }
+
+    public function test_alur_qris_expired_lalu_buat_qris_baru(): void
+    {
+        $user = $this->createUser();
+        $transaksi = $this->createTransaksiBelumBayar($user);
+        $oldQris = $this->buatQris($transaksi, $user, 'OLD-EXP', 30000, QrisTransaksi::STATUS_EXPIRED);
+
+        Http::fake([
+            'api.sandbox.midtrans.com/v2/charge' => Http::response(
+                $this->fakeChargeResponse('QRIS-NEW-80K', 80000),
+                201
+            ),
+        ]);
+
+        $res = $this->actingAs($user)
+            ->withoutMiddleware(VerifyCsrfToken::class)
+            ->postJson(route('transaksi.qris.generate', $transaksi->id_transaksi), ['jumlah_bayar' => 80000]);
+
+        $res->assertOk()->assertJson(['amount' => 80000, 'status' => QrisTransaksi::STATUS_PENDING]);
+        $this->assertDatabaseHas('qris_transaksi', ['order_id' => $oldQris->order_id, 'status' => QrisTransaksi::STATUS_EXPIRED]);
+        $this->assertDatabaseHas('qris_transaksi', ['order_id' => $res->json('order_id'), 'status' => QrisTransaksi::STATUS_PENDING, 'amount' => 80000]);
+    }
 }

@@ -381,6 +381,12 @@
                                         <i class="bi bi-whatsapp me-1"></i>Kirim QRIS &amp; Nota ke WhatsApp
                                     </button>
                                 </div>
+
+                                <div id="qrisResetBox" class="d-none mt-2">
+                                    <button type="button" id="btnResetQrisFlow" class="btn btn-outline-primary w-100 btn-sm">
+                                        <i class="bi bi-arrow-clockwise me-1"></i>Buat QRIS Baru / Pilih Metode Lain
+                                    </button>
+                                </div>
                             </div>
                         </div>
                     </div>
@@ -571,6 +577,8 @@ document.addEventListener('DOMContentLoaded', function () {
     const confirmErrorEl = document.getElementById('errorKonfirmasiQris');
     const whatsappBtnDiv = document.getElementById('qrisWhatsAppBtn');
     const btnWhatsApp = document.getElementById('btnKirimWaQris');
+    const resetQrisBox = document.getElementById('qrisResetBox');
+    const btnResetQris = document.getElementById('btnResetQrisFlow');
 
     let pollingTimer = null;
     let currentOrderId = null;
@@ -680,9 +688,13 @@ document.addEventListener('DOMContentLoaded', function () {
                     manualConfirmDiv.classList.remove('d-none');
                 } else if (data.status === 'expired') {
                     setBadge('expired');
+                    manualConfirmDiv.classList.add('d-none');
+                    if (resetQrisBox) resetQrisBox.classList.remove('d-none');
                     stopPolling();
                 } else if (data.status === 'failed') {
                     setBadge('failed');
+                    manualConfirmDiv.classList.add('d-none');
+                    if (resetQrisBox) resetQrisBox.classList.remove('d-none');
                     stopPolling();
                 } else if (data.status === 'review') {
                     setBadge('review');
@@ -709,6 +721,7 @@ document.addEventListener('DOMContentLoaded', function () {
         loadingQris.classList.remove('d-none');
         manualConfirmDiv.classList.add('d-none');
         whatsappBtnDiv.classList.add('d-none');
+        if (resetQrisBox) resetQrisBox.classList.add('d-none');
         fetch(urlGenerate, {
             method: 'POST',
             headers: {
@@ -830,6 +843,29 @@ document.addEventListener('DOMContentLoaded', function () {
         selectMetode.value = 'QRIS';
         areaQris.classList.remove('d-none');
         generateQris(nominalAwal);
+    }
+
+    if (btnResetQris) {
+        btnResetQris.addEventListener('click', function () {
+            stopPolling();
+            currentOrderId = null;
+            qrisGenerated = false;
+            paymentTypeLocked = false;
+            areaQris.classList.add('d-none');
+            if (resetQrisBox) resetQrisBox.classList.add('d-none');
+            if (formBayar) formBayar.classList.remove('d-none');
+            if (typeChoice && !{{ $isDp ? 'true' : 'false' }}) {
+                typeChoice.classList.remove('d-none');
+            }
+            if (selectMetode) {
+                selectMetode.disabled = false;
+                syncMetodeBayar();
+            }
+            if (inputNominal && !{{ $isDp ? 'true' : 'false' }}) {
+                const mode = document.querySelector('input[name="mode_bayar_ui"]:checked')?.value || 'lunas';
+                inputNominal.readOnly = (mode === 'lunas');
+            }
+        });
     }
 
     // Confirm cashier override in a clear modal; never use native browser alerts.

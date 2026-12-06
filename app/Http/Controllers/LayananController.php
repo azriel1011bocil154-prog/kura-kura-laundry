@@ -1,0 +1,162 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Http\Requests\LayananRequest;
+use App\Models\Layanan;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
+use Illuminate\View\View;
+
+class LayananController extends Controller
+{
+    public function index(Request $request): View
+    {
+        $search = trim((string) $request->query('search', ''));
+        $jenis = (string) $request->query('jenis_layanan', '');
+        $status = (string) $request->query('status_aktif', '');
+
+        $layananList = Layanan::query()
+            ->when($search !== '', function ($query) use ($search) {
+                $query->where(function ($sub) use ($search) {
+                    $sub->where('nama_layanan', 'like', "%{$search}%")
+                        ->orWhere('kategori_harga', 'like', "%{$search}%");
+                });
+            })
+            ->when(in_array($jenis, ['Kiloan', 'Satuan'], true), function ($query) use ($jenis) {
+                $query->where('jenis_layanan', $jenis);
+            })
+            ->when($status !== '' && in_array($status, ['1', '0'], true), function ($query) use ($status) {
+                $query->where('status_aktif', $status === '1');
+            })
+            ->orderByRaw("CASE jenis_layanan WHEN 'Kiloan' THEN 0 WHEN 'Satuan' THEN 1 ELSE 2 END")
+            ->orderBy('nama_layanan')
+            ->orderBy('harga')
+            ->paginate(12)
+            ->withQueryString();
+
+        $stats = [
+            'total'    => Layanan::count(),
+            'kiloan'   => Layanan::where('jenis_layanan', 'Kiloan')->count(),
+            'satuan'   => Layanan::where('jenis_layanan', 'Satuan')->count(),
+            'aktif'    => Layanan::where('status_aktif', true)->count(),
+            'nonaktif' => Layanan::where('status_aktif', false)->count(),
+        ];
+
+        return view('layanan.index', [
+            'pageTitle'    => 'Manajemen Layanan & Harga',
+            'pageSubtitle' => 'Kelola daftar layanan kiloan (Kg) dan satuan (Pcs/Set), durasi estimasi, serta tarif.',
+            'layananList'  => $layananList,
+            'stats'        => $stats,
+            'search'       => $search,
+            'jenisFilter'  => $jenis,
+            'statusFilter' => $status,
+        ]);
+    }
+
+    public function create(): View
+    {
+        return view('layanan.create', [
+            'pageTitle'           => 'Tambah Layanan Baru',
+            'pageSubtitle'        => 'Tentukan nama layanan, satuan (Kg/Pcs/Set), durasi estimasi, dan harga.',
+            'kategoriSuggestions' => Layanan::KATEGORI_SUGGESTIONS,
+        ]);
+    }
+
+    public function store(LayananRequest $request): RedirectResponse
+    {
+        $layanan = Layanan::create($request->validated());
+
+        return redirect()
+            ->route('layanan.index')
+            ->with('success', 'Layanan "' . $layanan->nama_layanan . ' (' . $layanan->kategori_harga . ')" berhasil ditambahkan.');
+    }
+
+    public function show(Layanan $layanan): View
+    {
+        return view('layanan.show', [
+            'pageTitle'      => 'Detail Layanan',
+            'pageSubtitle'   => 'Rincian spesifikasi layanan dan durasi estimasi.',
+            'layanan'        => $layanan,
+            'sudahDigunakan' => $layanan->isUsedInTransaksi(),
+        ]);
+    }
+
+    public function edit(Layanan $layanan): View
+    {
+        return view('layanan.edit', [
+            'pageTitle'           => 'Edit Layanan & Harga',
+            'pageSubtitle'        => 'Perbarui harga, durasi estimasi, atau tahapan proses layanan.',
+            'layanan'             => $layanan,
+            'kategoriSuggestions' => Layanan::KATEGORI_SUGGESTIONS,
+        ]);
+    }
+
+    public function update(LayananRequest $request, Layanan $layanan): RedirectResponse
+    {
+        $layanan->update($request->validated());
+
+        return redirect()
+            ->route('layanan.index')
+            ->with('success', 'Layanan "' . $layanan->nama_layanan . ' (' . $layanan->kategori_harga . ')" berhasil diperbarui.');
+    }
+
+    public function toggleStatus(Layanan $layanan): RedirectResponse
+    {
+        $layanan->status_aktif = !$layanan->status_aktif;
+        $layanan->save();
+
+        $statusText = $layanan->status_aktif ? 'diaktifkan kembali' : 'dinonaktifkan';
+
+        return back()->with(
+            'success',
+            'Layanan "' . $layanan->nama_layanan . ' (' . $layanan->kategori_harga . ')" berhasil ' . $statusText . '.'
+        );
+    }
+
+    /**
+     * destroy: Menghapus layanan dari sistem.
+     * Jika layanan pernah digunakan pada detail_transaksi lama, sistem menyimpan snapshot nama & satuannya
+     * dan melepaskan relasi id_layanan agar layanan tetap bisa dihapus tanpa merusak histori nota lama.
+     */
+    public function destroy(Layanan $layanan): RedirectResponse
+    {
+        $namaLengkap = $layanan->nama_layanan . ' (' . $layanan->kategori_harga . ')';
+
+        try {
+            DB::transaction(function () use ($layanan) {
+                if (Schema::hasTable('detail_transaksi')) {
+                    $updateSnapshot = [];
+                    if (Schema::hasColumn('detail_transaksi', 'nama_layanan_snapshot')) {
+                        $updateSnapshot['nama_layanan_snapshot'] = $layanan->nama_layanan;
+                        $updateSnapshot['kategori_harga_snapshot'] = $layanan->kategori_harga;
+                        $updateSnapshot['satuan_snapshot'] = $layanan->satuan;
+                    }
+
+                    // Coba set id_layanan = null pada detail_transaksi agar FK tidak memblokir penghapusan
+                    try {
+                        DB::statement('ALTER TABLE `detail_transaksi` MODIFY `id_layanan` BIGINT UNSIGNED NULL');
+                    } catch (\Throwable $e) {}
+
+                    try {
+                        DB::table('detail_transaksi')
+                            ->where('id_layanan', $layanan->id_layanan)
+                            ->update(array_merge($updateSnapshot, ['id_layanan' => null]));
+                    } catch (\Throwable $e) {}
+                }
+
+                $layanan->delete();
+            });
+
+            return redirect()
+                ->route('layanan.index')
+                ->with('success', 'Layanan "' . $namaLengkap . '" berhasil dihapus dari daftar layanan.');
+        } catch (\Throwable $e) {
+            return redirect()
+                ->route('layanan.index')
+                ->with('error', 'Gagal menghapus layanan "' . $namaLengkap . '". Jalankan php artisan migrate terlebih dahulu.');
+        }
+    }
+}

@@ -1,0 +1,457 @@
+/* ==========================================================================
+   DESIGN SYSTEM KURA LAUNDRY - KONSISTENSI PENUH (Full Consistency Edition)
+   Warna Brand: Plum Magenta (#861E75), Deep Aubergine (#3A0B32), Slate Neutral
+   ========================================================================== */
+
+:root {
+    --kura-purple-50:  #FCF7FB;
+    --kura-purple-100: #F6E8F3;
+    --kura-purple-200: #EBD0E6;
+    --kura-purple-300: #D0BCE2;
+    --kura-purple-400: #B847A6;
+    --kura-purple-500: #9E2B8B;
+    --kura-purple-600: #861E75; /* Warna Utama Resmi Logo Kura Kura Laundry */
+    --kura-purple-700: #6E1760;
+    --kura-purple-800: #57114B;
+    --kura-purple-900: #3E0B36;
+    --kura-purple-950: #290623;
+
+    --kura-charcoal:   #182026;
+    --kura-bg-light:   #F4F6F9;
+    --kura-surface:    #FFFFFF;
+    --kura-border:     #E2E8F0;
+    --kura-border-sub: #EDF2F7;
+    --kura-text-main:  #0F172A;
+    --kura-text-muted: #64748B;
+    --kura-text-light: #8892A8;
+
+    --kura-success:  #10B981;
+    --kura-warning:  #F59E0B;
+    --kura-danger:   #EF4444;
+
+    --sidebar-width:   268px;
+}
+
+/* --- Layout Utama & Body --- */
+body {
+    font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    background-color: var(--kura-bg-light);
+    color: var(--kura-text-main);
+    letter-spacing: -0.011em;
+    -webkit-font-smoothing: antialiased;
+    overflow-x: hidden;
+}
+
+/* Tabel numerik presisi */
+.table-kura td, .table-kura th, .tabular-nums,
+h2, h3, h4, .fw-bold {
+    font-variant-numeric: tabular-nums;
+}
+
+/* --- Warna Brand Utility --- */
+.text-purple { color: var(--kura-purple-600) !important; }
+.bg-purple { background-color: var(--kura-purple-600) !important; color: #ffffff !important; }
+.bg-purple-soft { background-color: var(--kura-purple-100) !important; color: var(--kura-purple-800) !important; font-weight: 600; }
+.border-purple { border-color: var(--kura-purple-600) !important; }
+
+/* Bootstrap primary diarahkan ke warna brand agar tidak muncul biru yang menyimpang */
+.text-primary { color: var(--kura-purple-600) !important; }
+.bg-primary { background-color: var(--kura-purple-600) !important; color: #ffffff !important; }
+.bg-primary-subtle { background-color: var(--kura-purple-100) !important; }
+.border-primary { border-color: var(--kura-purple-600) !important; }
+.btn-primary {
+    background-color: var(--kura-purple-600) !important;
+    border-color: var(--kura-purple-600) !important;
+    color: #ffffff !important;
+}
+.btn-primary:hover, .btn-primary:focus {
+    background-color: var(--kura-purple-700) !important;
+    border-color: var(--kura-purple-700) !important;
+    color: #ffffff !important;
+}
+.btn-outline-primary {
+    color: var(--kura-purple-600) !important;
+    border-color: rgba(134, 30, 117, 0.4) !important;
+}
+.btn-outline-primary:hover, .btn-outline-primary:focus {
+    background-color: var(--kura-purple-50) !important;
+    border-color: var(--kura-purple-600) !important;
+    color: var(--kura-purple-700) !important;
+}
+
+/* Status Warna Standar (gantikan berbagai bg-subtle yang tidak konsisten) */
+.bg-status-success { background-color: #D1E7DD !important; color: #0F766E !important; }
+.bg-status-warning { background-color: #FFF3CD !important; color: #856404 !important; }
+.bg-status-danger { background-color: #F8D7DA !important; color: #712E35 !important; }
+
+/* Angka statistik seragam di semua halaman */
+.stat-value {
+    font-size: 1.15rem;
+    font-weight: 700;
+    line-height: 1.3;
+    font-variant-numeric: tabular-nums;
+}
+
+/* --- Tombol Taktil Presisi (Bukan Gradien Generik, Tapi Warna Brand) --- */
+.btn-purple {
+    background: linear-gradient(135deg, var(--kura-purple-600) 0%, var(--kura-purple-700) 100%);
+    border: 1px solid var(--kura-purple-700);
+    color: #ffffff;
+    font-weight: 600;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+    transition: all 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.btn-purple:hover, .btn-purple:focus {
+    background: linear-gradient(135deg, var(--kura-purple-700) 0%, var(--kura-purple-800) 100%);
+    border-color: var(--kura-purple-800);
+    color: #ffffff;
+    transform: translateY(-1px);
+    box-shadow: 0 6px 16px rgba(134, 30, 117, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.2);
+}
+.btn-purple:active { transform: translateY(0); }
+
+/* Tombol Outline Purple */
+.btn-outline-purple {
+    color: var(--kura-purple-600);
+    border: 1px solid rgba(134, 30, 117, 0.35);
+    background-color: #ffffff;
+    font-weight: 600;
+    transition: all 0.18s ease;
+}
+.btn-outline-purple:hover { background-color: var(--kura-purple-50); border-color: var(--kura-purple-600); color: var(--kura-purple-700); }
+
+/* Tombol Light (putih dengan border biru) */
+.btn-light {
+    background: #ffffff;
+    border: 1px solid var(--kura-border);
+    color: var(--kura-text-main);
+    font-weight: 600;
+    transition: all 0.15s ease;
+}
+.btn-light:hover { border-color: var(--kura-purple-400); color: var(--kura-purple-600); }
+
+/* Tombol ikon seragam */
+.btn-icon {
+    width: 38px;
+    height: 38px;
+    border-radius: 8px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1rem;
+    background: #f8f9fa;
+    border: 1px solid var(--kura-border-sub);
+    color: var(--kura-text-muted);
+    transition: all 0.15s ease;
+}
+.btn-icon:hover { background: var(--kura-purple-50); border-color: var(--kura-purple-300); color: var(--kura-purple-600); }
+
+/* --- Input & Form Focus Ring Halus --- */
+.form-control:focus, .form-select:focus {
+    border-color: var(--kura-purple-500);
+    box-shadow: 0 0 0 3.5px rgba(134, 30, 117, 0.13);
+}
+
+/* --- Layout Sidebar & Header Internal --- */
+.app-wrapper { display: flex; min-height: 100vh; width: 100%; }
+.app-sidebar { width: var(--sidebar-width); background: var(--kura-surface); border-right: 1px solid var(--kura-border); display: flex; flex-direction: column; position: fixed; top: 0; bottom: 0; left: 0; z-index: 1040; transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1); }
+.app-sidebar.collapsed { transform: translateX(-100%); }
+.sidebar-brand { padding: 1.1rem 1.25rem; display: flex; align-items: center; gap: 0.85rem; border-bottom: 1px solid var(--kura-border-sub); text-decoration: none; }
+.brand-logo-img { width: 44px; height: 44px; object-fit: contain; border-radius: 50%; border: 2px solid var(--kura-purple-100); box-shadow: 0 2px 6px rgba(134, 30, 117, 0.15); flex-shrink: 0; transition: transform 0.25s ease; }
+.sidebar-brand:hover .brand-logo-img { transform: rotate(-6deg) scale(1.04); }
+.brand-title { font-weight: 700; font-size: 1.02rem; color: var(--kura-charcoal); margin: 0; line-height: 1.2; letter-spacing: -0.02em; }
+.brand-subtitle { font-size: 0.72rem; color: var(--kura-purple-600); font-weight: 600; margin: 0; }
+
+.sidebar-menu { padding: 0.9rem 0.8rem; flex: 1; overflow-y: auto; }
+.sidebar-section-label { font-size: 0.68rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.07em; color: var(--kura-text-muted); padding: 0.8rem 0.75rem 0.35rem; }
+.sidebar-link { display: flex; align-items: center; gap: 0.75rem; padding: 0.62rem 0.85rem; border-radius: 9px; color: var(--kura-text-main); text-decoration: none; font-weight: 500; font-size: 0.88rem; margin-bottom: 0.2rem; position: relative; transition: all 0.16s ease; }
+.sidebar-link i { font-size: 1.05rem; color: var(--kura-text-muted); transition: transform 0.16s ease, color 0.16s ease; }
+.sidebar-link:hover { background-color: var(--kura-purple-50); color: var(--kura-purple-700); padding-left: 1.05rem; }
+.sidebar-link:hover i { color: var(--kura-purple-600); }
+.sidebar-link.active { background-color: var(--kura-purple-600); color: #ffffff; font-weight: 600; box-shadow: 0 3px 10px rgba(134, 30, 117, 0.22); }
+.sidebar-link.active i { color: #ffffff; }
+.sidebar-footer { padding: 0.95rem 1rem; border-top: 1px solid var(--kura-border-sub); background-color: #FAFBFD; }
+
+.app-main { flex: 1; margin-left: var(--sidebar-width); display: flex; flex-direction: column; min-width: 0; }
+.app-header { background: rgba(255, 255, 255, 0.92); backdrop-filter: blur(10px); border-bottom: 1px solid var(--kura-border); padding: 0.85rem 1.75rem; position: sticky; top: 0; z-index: 1020; display: flex; align-items: center; justify-content: space-between; }
+.app-content { padding: 1.65rem 1.75rem; flex: 1; animation: kuraPageFadeIn 0.28s cubic-bezier(0.16, 1, 0.3, 1); }
+@keyframes kuraPageFadeIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
+
+/* --- Komponen Card, Banner, & Tabel Presisi --- */
+.kura-card { background: var(--kura-surface); border: 1px solid var(--kura-border); border-radius: 12px; box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03); transition: border-color 0.2s ease, box-shadow 0.2s ease; }
+.kura-card:hover { border-color: var(--kura-border-sub); box-shadow: 0 4px 14px rgba(15, 23, 42, 0.045); }
+.stat-icon-box { width: 44px; height: 44px; border-radius: 10px; display: inline-flex; align-items: center; justify-content: center; font-size: 1.15rem; flex-shrink: 0; }
+.stat-icon-box.purple { background: var(--kura-purple-50); color: var(--kura-purple-600); border: 1px solid var(--kura-border-sub); }
+.stat-icon-box.success { background: #D1E7DD; color: #0F766E; border: 1px solid #a3d5d1; }
+.stat-icon-box.warning { background: #FFF3CD; color: #856404; border: 1px solid #ffe0b2; }
+.stat-icon-box.danger { background: #F8D7DA; color: #712E35; border: 1px solid #f5c2c7; }
+
+.welcome-banner { background: linear-gradient(125deg, var(--kura-purple-900) 0%, var(--kura-purple-600) 68%, var(--kura-purple-500) 100%); border-radius: 14px; color: #ffffff; padding: 1.6rem 2rem; position: relative; overflow: hidden; border: 1px solid rgba(255, 255, 255, 0.12); box-shadow: 0 8px 22px rgba(87, 17, 75, 0.18); }
+
+/* Tabel Kura */
+.table-kura thead th {
+    background-color: #F8FAFC;
+    color: var(--kura-text-muted);
+    font-size: 0.74rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    border-bottom: 1px solid var(--kura-border);
+    padding: 0.8rem 1rem;
+    white-space: nowrap;
+}
+.table-kura tbody tr { transition: background-color 0.12s ease; }
+.table-kura tbody tr:hover { background-color: var(--kura-purple-50); }
+.table-kura tbody td {
+    padding: 0.85rem 1rem;
+    vertical-align: middle;
+    color: var(--kura-text-main);
+    font-size: 0.875rem;
+    border-bottom: 1px solid var(--kura-border-sub);
+}
+
+/* --- Halaman Login Interaktif & Hidup --- */
+.login-page-wrapper { min-height: 100vh; background-color: #0F111A; display: flex; align-items: center; justify-content: center; padding: 1.5rem; position: relative; overflow: hidden; }
+.laundry-ambient-bg { position: absolute; inset: 0; pointer-events: none; overflow: hidden; z-index: 1; }
+.laundry-bubble { position: absolute; bottom: -120px; border-radius: 50%; background: radial-gradient(circle at 30% 30%, rgba(255, 255, 255, 0.28), rgba(134, 30, 117, 0.08) 65%, rgba(134, 30, 117, 0.02)); border: 1px solid rgba(255, 255, 255, 0.16); box-shadow: inset 0 0 12px rgba(255, 255, 255, 0.12); animation: floatBubbleUp linear infinite; }
+.laundry-bubble:nth-child(1) { width: 64px; height: 64px; left: 8%; animation-duration: 14s; animation-delay: 0s; }
+.laundry-bubble:nth-child(2) { width: 36px; height: 36px; left: 22%; animation-duration: 11s; animation-delay: 2s; }
+.laundry-bubble:nth-child(3) { width: 88px; height: 88px; left: 38%; animation-duration: 18s; animation-delay: 4s; }
+.laundry-bubble:nth-child(4) { width: 48px; height: 48px; left: 64%; animation-duration: 13s; animation-delay: 1s; }
+.laundry-bubble:nth-child(5) { width: 72px; height: 72px; left: 82%; animation-duration: 16s; animation-delay: 3s; }
+.laundry-bubble:nth-child(6) { width: 28px; height: 28px; left: 91%; animation-duration: 10s; animation-delay: 5s; }
+@keyframes floatBubbleUp {
+    0% { transform: translateY(0) translateX(0) scale(0.9); opacity: 0; }
+    15% { opacity: 0.75; }
+    50% { transform: translateY(-50vh) translateX(18px) scale(1.03); }
+    85% { opacity: 0.65; }
+    100% { transform: translateY(-115vh) translateX(-14px) scale(1.1); opacity: 0; }
+}
+.login-card { max-width: 980px; width: 100%; background: #ffffff; border-radius: 22px; overflow: hidden; box-shadow: 0 28px 70px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(255, 255, 255, 0.12); position: relative; z-index: 2; transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1); }
+.login-hero-side { background: linear-gradient(155deg, var(--kura-purple-950) 0%, var(--kura-purple-800) 52%, var(--kura-purple-600) 100%); color: #ffffff; padding: 2.75rem 2.5rem; display: flex; flex-direction: column; justify-content: space-between; position: relative; overflow: hidden; }
+.washer-showcase { background: rgba(255, 255, 255, 0.08); backdrop-filter: blur(8px); border: 1px solid rgba(255, 255, 255, 0.16); border-radius: 18px; padding: 1.25rem; display: flex; align-items: center; gap: 1.1rem; margin: 1.25rem 0; transition: all 0.3s ease; }
+.washer-drum-outer { width: 68px; height: 68px; border-radius: 50%; background: rgba(15, 23, 42, 0.45); border: 3px solid rgba(255, 255, 255, 0.75); display: flex; align-items: center; justify-content: center; position: relative; flex-shrink: 0; box-shadow: inset 0 3px 8px rgba(0,0,0,0.45); }
+.washer-drum-inner { width: 50px; height: 50px; border-radius: 50%; border: 2px dashed rgba(255, 255, 255, 0.55); background: conic-gradient(from 0deg, rgba(184, 71, 166, 0.55), rgba(56, 189, 248, 0.45), rgba(255, 255, 255, 0.2), rgba(184, 71, 166, 0.55)); display: flex; align-items: center; justify-content: center; animation: spinWasherDrum 7s linear infinite; }
+.login-card.is-typing .washer-drum-inner { animation-duration: 1.8s; }
+.login-card.is-typing .washer-showcase { border-color: rgba(255, 255, 255, 0.42); background: rgba(255, 255, 255, 0.13); transform: translateY(-2px); }
+@keyframes spinWasherDrum { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+.login-logo-img { width: 58px; height: 58px; object-fit: contain; background: #ffffff; padding: 3px; box-shadow: 0 6px 16px rgba(0, 0, 0, 0.25); }
+.live-status-dot { width: 8px; height: 8px; border-radius: 50%; background-color: #34D399; display: inline-block; box-shadow: 0 0 0 0 rgba(52, 211, 153, 0.7); animation: pulseGreenDot 2s infinite; }
+@keyframes pulseGreenDot { 0%   { box-shadow: 0 0 0 0 rgba(52, 211, 153, 0.7); } 70%  { box-shadow: 0 0 0 7px rgba(52, 211, 153, 0); } 100% { box-shadow: 0 0 0 0 rgba(52, 211, 153, 0); } }
+.quick-role-btn { border: 1px solid var(--kura-border); background: #F8FAFC; border-radius: 11px; padding: 0.65rem 0.85rem; text-align: left; transition: all 0.18s ease; width: 100%; }
+.quick-role-btn:hover, .quick-role-btn.selected-role { border-color: var(--kura-purple-600); background: var(--kura-purple-50); transform: translateY(-1px); box-shadow: 0 4px 10px rgba(134, 30, 117, 0.1); }
+
+/* --- Responsivitas Mobile & Tablet --- */
+@media (max-width: 991.98px) {
+    .app-sidebar { transform: translateX(-100%); }
+    .app-sidebar.show { transform: translateX(0); }
+    .sidebar-backdrop.show { display: block; }
+    .app-main { margin-left: 0; }
+    .app-header { padding: 0.75rem 1rem; }
+    .app-content { padding: 1.15rem; }
+}
+
+/* --- Utility Tambahan Anti-Overinformation --- */
+.kkl-card { background: #ffffff; border-radius: 14px; box-shadow: 0 2px 12px rgba(39, 48, 54, 0.06); }
+.kkl-stat-icon { width: 44px; height: 44px; border-radius: 12px; display: inline-flex; align-items: center; justify-content: center; font-size: 1.15rem; flex-shrink: 0; }
+.alert-purple-soft { background-color: #f6eaf4; border: 1px solid #e5c5df; color: #631356; }
+
+/* --- STANDARISASI KONSISTENSI AKHIR SEMUA ELEMEN --- */
+/* Ukuran Tombol Standar Seragam */
+.btn {
+    font-size: 0.85rem !important;
+    font-weight: 600 !important;
+    padding: 0.44rem 0.9rem !important;
+    border-radius: 8px !important;
+    line-height: 1.35 !important;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.35rem;
+    transition: all 0.15s ease-in-out;
+    border-width: 1px;
+    border-style: solid;
+}
+.btn-sm, .btn-xs, .btn-group-sm > .btn {
+    font-size: 0.8rem !important;
+    font-weight: 600 !important;
+    padding: 0.36rem 0.72rem !important;
+    border-radius: 7px !important;
+    line-height: 1.3 !important;
+}
+.btn-lg { font-size: 0.9rem !important; padding: 0.52rem 1.1rem !important; }
+.btn-group > .btn { border-radius: 0 !important; }
+.btn-group > .btn:first-child { border-top-left-radius: 7px !important; border-bottom-left-radius: 7px !important; }
+.btn-group > .btn:last-child { border-top-right-radius: 7px !important; border-bottom-right-radius: 7px !important; }
+
+/* Input & Select Seragam */
+.form-control, .form-select { font-size: 0.86rem !important; padding: 0.44rem 0.75rem !important; border-radius: 8px !important; }
+.form-control-sm, .form-select-sm, .input-group-sm > .form-control, .input-group-sm > .form-select, .input-group-sm > .input-group-text { font-size: 0.82rem !important; padding: 0.36rem 0.68rem !important; border-radius: 7px !important; }
+
+/* Warna badge konsisten - REPLACE varian lama dari blade templates */
+.badge-purple-soft { background-color: var(--kura-purple-100); color: var(--kura-purple-800); }
+.badge-status-success { background-color: #D1E7DD; color: #0F766E; }
+.badge-status-warning { background-color: #FFF3CD; color: #856404; }
+.badge-status-danger { background-color: #F8D7DA; color: #712E35; }
+.badge-info { background-color: #D6DCE4; color: #53596D; }
+
+/* ==========================================================================
+   OVERRIDE GLOBAL: MENYERAGAMKAN SEMUA HALAMAN (Bootstrap Subtle -> Brand)
+   Semua view memakai bg-*-subtle / text-* dari model. Di sini dipetakan ke
+   palet brand yang konsisten: purple untuk netral/utama, hijau/kuning/merah
+   hanya untuk status. Tidak perlu edit setiap blade.
+   ========================================================================== */
+
+/* Kartu: kkl-card dan kura-card disamakan persis */
+.kkl-card {
+    background: var(--kura-surface);
+    border: 1px solid var(--kura-border);
+    border-radius: 12px;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
+    transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+.kkl-card:hover {
+    border-color: var(--kura-border-sub);
+    box-shadow: 0 4px 14px rgba(15, 23, 42, 0.045);
+}
+
+/* Ikon statistik: kkl-stat-icon disamakan dengan stat-icon-box */
+.kkl-stat-icon {
+    width: 44px;
+    height: 44px;
+    border-radius: 10px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.15rem;
+    flex-shrink: 0;
+}
+
+/* Pemetaan warna status Bootstrap ke palet brand yang konsisten */
+.bg-primary-subtle { background-color: var(--kura-purple-100) !important; }
+.text-primary { color: var(--kura-purple-700) !important; }
+
+.bg-success-subtle { background-color: #D1FAE5 !important; }
+.text-success { color: #047857 !important; }
+
+.bg-warning-subtle { background-color: #FEF3C7 !important; }
+.text-warning { color: #92400E !important; }
+
+.bg-danger-subtle { background-color: #FEE2E2 !important; }
+.text-danger { color: #B91C1C !important; }
+
+.bg-info-subtle { background-color: #DBEAFE !important; }
+.text-info { color: #1D4ED8 !important; }
+
+.bg-secondary-subtle { background-color: #E2E8F0 !important; }
+.text-secondary { color: #475569 !important; }
+
+/* Badge: pastikan bentuk & ukuran seragam di seluruh halaman */
+.badge {
+    font-size: 0.74rem;
+    font-weight: 600;
+    padding: 0.32em 0.62em;
+    border-radius: 6px;
+    letter-spacing: 0.01em;
+}
+
+/* Tabel: semua tabel pakai gaya kura yang sama */
+.table > thead.table-light th,
+.table thead th {
+    background-color: #F8FAFC;
+    color: var(--kura-text-muted);
+    font-size: 0.74rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    border-bottom: 1px solid var(--kura-border);
+    padding: 0.8rem 1rem;
+    white-space: nowrap;
+}
+.table > tbody > tr > td {
+    padding: 0.85rem 1rem;
+    vertical-align: middle;
+    font-size: 0.875rem;
+    border-bottom: 1px solid var(--kura-border-sub);
+}
+.table-hover > tbody > tr:hover > * {
+    background-color: var(--kura-purple-50);
+}
+
+/* ==========================================================================
+   KELENGKAPAN STATUS BADGE & TABEL (v2)
+   ========================================================================== */
+
+/* Warna badge 'purple' & 'dark' yang dipakai model status tapi belum ada kelasnya */
+.bg-purple-subtle { background-color: var(--kura-purple-100) !important; }
+.bg-dark-subtle { background-color: #E2E8F0 !important; }
+
+/* Badge tidak boleh pecah baris */
+.badge { white-space: nowrap; }
+
+/* Tabel: layout tetap supaya tidak overflow horizontal di desktop */
+.table-kura { width: 100%; }
+.table-transaksi { table-layout: fixed; width: 100%; }
+.table-transaksi thead th,
+.table-transaksi tbody td { padding-left: 0.7rem; padding-right: 0.7rem; }
+.table-transaksi thead th { white-space: normal; line-height: 1.25; vertical-align: middle; }
+.table-transaksi .cell-nowrap { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.table-transaksi .cell-actions { padding-left: 0.4rem; padding-right: 0.4rem; }
+
+/* Tombol aksi baris tabel: ikon saja, ukuran seragam */
+.btn-table-action {
+    width: 28px !important;
+    height: 28px !important;
+    min-width: 28px;
+    padding: 0 !important;
+    font-size: 0.8rem !important;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 7px;
+    font-size: 0.8rem;
+    line-height: 1;
+}
+
+/* Baris layanan dalam sel transaksi: dua kolom sejajar */
+.table-transaksi .svc-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    padding: 0.2rem 0;
+}
+.table-transaksi .svc-row + .svc-row { border-top: 1px dashed var(--kura-border-sub); }
+.table-transaksi .svc-name { min-width: 0; white-space: normal; }
+
+/* Badge di dalam tabel transaksi: ringkas agar status muat di kolom */
+.table-transaksi .badge {
+    font-size: 0.68rem;
+    padding: 0.3em 0.55em;
+    font-weight: 600;
+}
+
+/* Input group: tinggi input, prefix, dan tombol harus rata */
+.input-group > .form-control,
+.input-group > .form-select,
+.input-group > .input-group-text,
+.input-group > .btn {
+    height: 38px;
+    line-height: 1.2;
+}
+.input-group-text { font-size: 0.85rem; }
+
+/* Hierarki judul: judul halaman harus lebih besar dari judul kartu */
+.page-title {
+    font-size: 1.5rem !important;
+    font-weight: 800 !important;
+    letter-spacing: -0.015em;
+    line-height: 1.25;
+}
+
+/* Pemisah antar item layanan dalam satu nota */
+.svc-row + .svc-row {
+    margin-top: 0.4rem;
+    padding-top: 0.4rem;
+    border-top: 1px dashed var(--kura-border);
+}

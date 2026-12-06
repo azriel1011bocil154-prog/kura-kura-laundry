@@ -1,0 +1,382 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Http\Requests\TransaksiRequest;
+use App\Models\Bahan;
+use App\Models\DetailTransaksi;
+use App\Models\Layanan;
+use App\Models\Pelanggan;
+use App\Models\QrisTransaksi;
+use App\Models\Transaksi;
+use App\Services\MidtransQrisService;
+use App\Services\TransaksiService;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
+use Illuminate\Validation\ValidationException;
+use Illuminate\View\View;
+
+class TransaksiController extends Controller
+{
+    public function __construct(
+        protected TransaksiService $transaksiService
+    ) {}
+
+    /**
+     * index: Halaman Terpadu Transaksi, Proses Pesanan, & Pembayaran.
+     */
+    public function index(Request $request): View
+    {
+        $search = trim((string) $request->query('search', ''));
+        $tanggalDari = (string) $request->query('tanggal_dari', '');
+        $tanggalSampai = (string) $request->query('tanggal_sampai', '');
+        $statusBayar = (string) $request->query('status_pembayaran', '');
+        $statusPesanan = (string) $request->query('status_pesanan', (string) $request->query('status', ''));
+
+        $transaksiList = Transaksi::with(['pelanggan', 'user', 'pembayaran', 'detailTransaksi.layanan'])
+            ->withCount('detailTransaksi')
+            ->when($search !== '', function ($query) use ($search) {
+                $query->where(function ($sub) use ($search) {
+                    $sub->where('no_nota', 'like', "%{$search}%")
+                        ->orWhereHas('pelanggan', function ($pelangganQuery) use ($search) {
+                            $pelangganQuery->where('nama', 'like', "%{$search}%")
+                                ->orWhere('no_telepon', 'like', "%{$search}%");
+                        });
+                });
+            })
+            ->when($tanggalDari !== '', function ($query) use ($tanggalDari) {
+                $query->whereDate('tanggal_transaksi', '>=', $tanggalDari);
+            })
+            ->when($tanggalSampai !== '', function ($query) use ($tanggalSampai) {
+                $query->whereDate('tanggal_transaksi', '<=', $tanggalSampai);
+            })
+            ->when(in_array($statusBayar, Transaksi::DAFTAR_STATUS_PEMBAYARAN, true), function ($query) use ($statusBayar) {
+                $query->where('status_pembayaran', $statusBayar);
+            })
+            ->when($statusPesanan !== '', function ($query) use ($statusPesanan) {
+                $query->where(function ($sub) use ($statusPesanan) {
+                    $sub->where('status_pesanan', $statusPesanan)
+                        ->orWhereHas('detailTransaksi', function ($dt) use ($statusPesanan) {
+                            $dt->where('status_proses', $statusPesanan);
+                        });
+                });
+            })
+            ->latest('tanggal_transaksi')
+            ->latest('id_transaksi')
+            ->paginate(10)
+            ->withQueryString();
+
+        $stats = [
+            'aktif_count'       => Transaksi::where('status_pesanan', '!=', DetailTransaksi::STATUS_SUDAH_DIAMBIL)->count(),
+            'siap_count'        => Transaksi::whereIn('status_pesanan', [
+                DetailTransaksi::STATUS_SIAP_DIAMBIL,
+                'Sebagian Siap',
+                'Sebagian Diambil',
+            ])->count(),
+            'belum_lunas_count' => Transaksi::where('status_pembayaran', '!=', Transaksi::BAYAR_LUNAS)->count(),
+            'total_piutang'     => (float) Transaksi::where('status_pembayaran', '!=', Transaksi::BAYAR_LUNAS)->sum('sisa_tagihan'),
+        ];
+
+        return view('transaksi.index', [
+            'pageTitle'     => 'Transaksi, Pesanan & Pembayaran',
+            'pageSubtitle'  => 'Kelola nota cucian, jadwal ambil per layanan, progres pengerjaan, dan pelunasan dalam satu halaman.',
+            'transaksiList' => $transaksiList,
+            'stats'         => $stats,
+            'search'        => $search,
+            'tanggalDari'   => $tanggalDari,
+            'tanggalSampai' => $tanggalSampai,
+            'statusBayar'   => $statusBayar,
+            'statusPesanan' => $statusPesanan,
+        ]);
+    }
+
+    public function create(Request $request): View
+    {
+        $pelangganList = Pelanggan::orderBy('nama')->get();
+
+        $layananAktifList = Layanan::aktif()
+            ->orderByRaw("CASE jenis_layanan WHEN 'Kiloan' THEN 0 WHEN 'Satuan' THEN 1 ELSE 2 END")
+            ->orderBy('nama_layanan')
+            ->orderBy('harga')
+            ->get();
+
+        $selectedPelangganId = $request->query('id_pelanggan');
+
+        return view('transaksi.create', [
+            'pageTitle'           => 'Buat Transaksi & Nota Baru',
+            'pageSubtitle'        => 'Pilih pelanggan, layanan, dan opsi pembayaran awal (Bayar Nanti / DP Bebas / Langsung Lunas).',
+            'pelangganList'       => $pelangganList,
+            'layananAktifList'    => $layananAktifList,
+            'selectedPelangganId' => $selectedPelangganId,
+        ]);
+    }
+
+    public function store(TransaksiRequest $request): RedirectResponse
+    {
+        $transaksi = $this->transaksiService->simpanTransaksi(
+            validatedData: $request->validated(),
+            userId: (int) $request->user()->id
+        );
+
+        $redirect = redirect()
+            ->route('transaksi.show', $transaksi->id_transaksi)
+            ->with('success', 'Nota ' . $transaksi->no_nota . ' berhasil disimpan.');
+
+        $dataBayarAwal = $request->validated();
+        if (in_array($dataBayarAwal['tipe_bayar_awal'] ?? 'nanti', ['dp', 'lunas'], true)
+            && ($dataBayarAwal['metode_bayar_awal'] ?? 'Tunai') === 'QRIS') {
+            $nominalQris = ($dataBayarAwal['tipe_bayar_awal'] ?? '') === 'lunas'
+                ? (float) $transaksi->total_harga
+                : (float) ($dataBayarAwal['jumlah_bayar_awal'] ?? 0);
+
+            return $redirect->with('qris_amount', $nominalQris);
+        }
+
+        return $redirect;
+    }
+
+    /**
+     * show: Halaman Terpadu Detail Nota, Progres Pengerjaan Cucian, Pembayaran (DP/Lunas), & QRIS Otomatis.
+     */
+    public function show(Transaksi $transaksi): View
+    {
+        $relations = [
+            'pelanggan',
+            'user',
+            'detailTransaksi.layanan',
+            'detailTransaksi.pemakaianBahan.bahan',
+            'detailTransaksi.riwayatStatus.user',
+            'pembayaran.user',
+            'riwayatStatus.user',
+            'riwayatStatus.detailTransaksi.layanan',
+        ];
+
+        if (Schema::hasTable('riwayat_notifikasi_wa')) {
+            $relations[] = 'detailTransaksi.notifikasiWa';
+            $relations[] = 'notifikasiWa.detailTransaksi.layanan';
+        }
+
+        $transaksi->load($relations);
+
+        $bahanCuciAktif = Schema::hasTable('bahan')
+            ? Bahan::where('digunakan_saat_cuci', true)->where('jumlah_tutup_per_siklus', '>', 0)->orderBy('id_bahan')->get()
+            : collect();
+
+        return view('transaksi.show', [
+            'pageTitle'      => 'Kelola Nota — ' . $transaksi->no_nota,
+            'pageSubtitle'   => 'Perbarui tahapan cucian per item, catat pembayaran DP/Lunas, dan cetak nota/QRIS WA.',
+            'transaksi'      => $transaksi,
+            'pesanan'        => $transaksi,
+            'bahanCuciAktif' => $bahanCuciAktif,
+        ]);
+    }
+
+    public function print(Request $request, Transaksi $transaksi): View
+    {
+        $transaksi->load(['pelanggan', 'user', 'detailTransaksi.layanan', 'pembayaran.user', 'qrisTransaksi']);
+
+        $sisa = round((float) $transaksi->sisa_tagihan_aktual, 2);
+        $qrisAktif = $transaksi->qrisTransaksi->first(function (QrisTransaksi $qris) {
+            return $qris->status === QrisTransaksi::STATUS_PENDING
+                && ($qris->expires_at === null || $qris->expires_at->isFuture());
+        });
+
+        if ($qrisAktif) {
+            $nominalQris = (float) $qrisAktif->amount;
+            $qrisPayload = $qrisAktif->qr_string;
+            $qrisUrl = $qrisAktif->qr_url;
+            $isDemoQris = false;
+        } else {
+            $requestedAmount = $request->query('jumlah_bayar');
+            $nominalQris = $sisa;
+            if (! $transaksi->isDp() && is_numeric($requestedAmount)) {
+                $requestedAmount = round((float) $requestedAmount, 2);
+                if ($requestedAmount > 0 && $requestedAmount <= $sisa) {
+                    $nominalQris = $requestedAmount;
+                }
+            }
+
+            $isDemoQris = ! filled(config('services.midtrans.server_key'));
+            $qrisPayload = $isDemoQris
+                ? 'KURA KURA LAUNDRY | QR DEMO | Nominal Rp ' . number_format($nominalQris, 0, ',', '.') . ' | BUKAN QRIS PEMBAYARAN'
+                : null;
+            $qrisUrl = null;
+        }
+
+        return view('transaksi.print', [
+            'transaksi'   => $transaksi,
+            'nominalQris' => $nominalQris,
+            'qrisPayload' => $qrisPayload,
+            'qrisUrl'     => $qrisUrl,
+            'isDemoQris'  => $isDemoQris,
+        ]);
+    }
+
+    /**
+     * destroy: Menghapus nota transaksi beserta detail dan riwayatnya jika terjadi salah input.
+     */
+    public function destroy(Transaksi $transaksi): RedirectResponse
+    {
+        $noNota = $transaksi->no_nota;
+
+        DB::transaction(function () use ($transaksi) {
+            $idTransaksi = $transaksi->id_transaksi;
+            $idDetail = $transaksi->detailTransaksi()->pluck('id_detail');
+
+            // Hapus relasi yang memakai foreign key RESTRICT sebelum menghapus nota.
+            QrisTransaksi::where('id_transaksi', $idTransaksi)->delete();
+            \App\Models\Pembayaran::where('id_transaksi', $idTransaksi)->delete();
+            \App\Models\RiwayatNotifikasiWa::where('id_transaksi', $idTransaksi)->delete();
+            \App\Models\PemakaianBahan::where('id_transaksi', $idTransaksi)->delete();
+            \App\Models\RiwayatStatusPesanan::where('id_transaksi', $idTransaksi)->delete();
+            \App\Models\RiwayatStatusPesanan::whereIn('id_detail', $idDetail)->delete();
+            $transaksi->delete();
+        });
+
+        return redirect()
+            ->route('transaksi.index')
+            ->with('success', 'Nota transaksi ' . $noNota . ' berhasil dihapus.');
+    }
+
+    /**
+     * generateQris: Membuat QRIS dinamis via Midtrans untuk transaksi yang dipilih.
+     */
+    public function generateQris(Request $request, Transaksi $transaksi, MidtransQrisService $midtransQrisService): JsonResponse|RedirectResponse
+    {
+        $sisa = round((float) $transaksi->sisa_tagihan_aktual, 2);
+
+        // Nota yang sudah lunas tidak boleh dibuatkan QRIS baru.
+        if ($sisa <= 0.0) {
+            $pesanLunas = 'Nota ' . $transaksi->no_nota . ' sudah LUNAS.';
+
+            if ($request->wantsJson()) {
+                return response()->json(['message' => $pesanLunas], 422);
+            }
+
+            return redirect()
+                ->back()
+                ->withErrors(['jumlah_bayar' => $pesanLunas])
+                ->withInput();
+        }
+
+        $validated = $request->validate([
+            'jumlah_bayar' => ['required', 'numeric', 'min:1'],
+        ], [
+            'jumlah_bayar.required' => 'Nominal pembayaran wajib diisi.',
+            'jumlah_bayar.numeric'  => 'Nominal harus berupa angka.',
+            'jumlah_bayar.min'      => 'Nominal minimal Rp 1.',
+        ]);
+
+        $amount = round((float) $validated['jumlah_bayar'], 2);
+
+        if ($amount > $sisa + 0.01) {
+            $sisaFormatted = 'Rp ' . number_format($sisa, 0, ',', '.');
+
+            if ($request->wantsJson()) {
+                return response()->json([
+                    'message' => 'Nominal melebihi sisa tagihan! Maksimal: ' . $sisaFormatted,
+                ], 422);
+            }
+
+            return redirect()
+                ->back()
+                ->withErrors(['jumlah_bayar' => 'Nominal melebihi sisa tagihan! Maksimal: ' . $sisaFormatted])
+                ->withInput();
+        }
+
+        if ($transaksi->isDp() && abs($amount - $sisa) > 0.01) {
+            $pesanPelunasan = 'Nota sudah DP. Pembayaran kedua wajib melunasi seluruh sisa tagihan, yaitu Rp ' . number_format($sisa, 0, ',', '.') . '.';
+
+            if ($request->wantsJson() || $request->expectsJson()) {
+                return response()->json(['message' => $pesanPelunasan], 422);
+            }
+
+            return redirect()->back()->withErrors(['jumlah_bayar' => $pesanPelunasan])->withInput();
+        }
+
+        try {
+            /** @var QrisTransaksi $qris */
+            $qris = $midtransQrisService->createQris($transaksi, $amount, (int) $request->user()->id);
+
+            $payload = [
+                'order_id'   => $qris->order_id,
+                'amount'     => (float) $qris->amount,
+                'qr_string'  => $qris->qr_string,
+                'qr_url'     => $qris->qr_url,
+                'expires_at' => $qris->expires_at?->toIso8601String(),
+                'status'     => $qris->status,
+            ];
+        } catch (ValidationException $e) {
+            $errors = $e->errors();
+
+            if ($request->wantsJson()) {
+                return response()->json(['message' => $errors['jumlah_bayar'][0] ?? 'Data tidak valid.'], 422);
+            }
+
+            return redirect()
+                ->back()
+                ->withErrors($errors)
+                ->withInput();
+        } catch (\RuntimeException $e) {
+            if ($request->wantsJson()) {
+                return response()->json(['message' => $e->getMessage()], 422);
+            }
+
+            return redirect()
+                ->back()
+                ->with('error', $e->getMessage());
+        }
+
+        if ($request->wantsJson() || $request->expectsJson()) {
+            return response()->json($payload);
+        }
+
+        return redirect()
+            ->route('transaksi.show', $transaksi->id_transaksi)
+            ->with('success', 'QRIS berhasil dibuat. Order ID: ' . $qris->order_id);
+    }
+
+    /**
+     * statusQris: Mengambil status terbaru QRIS untuk transaksi (polling via JS).
+     */
+    public function statusQris(Transaksi $transaksi, MidtransQrisService $midtransQrisService): JsonResponse
+    {
+        $qris = $transaksi->qrisTransaksi()
+            ->orderByDesc('id_qris')
+            ->first();
+
+        if (! $qris) {
+            return response()->json([
+                'status'    => 'none',
+                'order_id'  => null,
+                'amount'    => null,
+                'paid_at'   => null,
+                'expires_at'=> null,
+            ]);
+        }
+
+        // QR sudah lewat masa berlaku tapi belum ada webhook:
+        // tutup lokal, lalu tanya sekali ke gateway (siapa tahu pembayaran masuk tepat sebelum expired).
+        if ($qris->status === QrisTransaksi::STATUS_PENDING
+            && $qris->expires_at !== null
+            && $qris->expires_at->isPast()) {
+            $qris->status = QrisTransaksi::STATUS_EXPIRED;
+            $qris->save();
+
+            $qris = $midtransQrisService->checkStatus($qris);
+        }
+
+        return response()->json([
+            'status'     => $qris->status,
+            'order_id'   => $qris->order_id,
+            'amount'     => (float) $qris->amount,
+            'paid_at'    => $qris->paid_at?->toIso8601String(),
+            'expires_at' => $qris->expires_at?->toIso8601String(),
+            'qr_url'     => $qris->qr_url,
+            'qr_string'  => $qris->qr_string,
+        ]);
+    }
+}

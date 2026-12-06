@@ -436,7 +436,7 @@ document.addEventListener('DOMContentLoaded', function () {
     let paymentTypeLocked = false;
     selectMetode.addEventListener('change', function () {
         syncMetodeBayar();
-        if (this.value === 'QRIS' && (!typeChoice || paymentTypeLocked || initialQrisAmount !== null)) {
+        if (this.value === 'QRIS' && !typeChoice && !paymentTypeLocked && initialQrisAmount === null && !qrisGenerated) {
             generateQris(parseFloat(inputNominal.value));
         }
     });
@@ -749,16 +749,6 @@ document.addEventListener('DOMContentLoaded', function () {
 
     // Auto-generate QRIS saat pilih metode QRIS
     const selectMetode = document.getElementById('selectMetodeBayar');
-    selectMetode.addEventListener('change', function () {
-        if (this.value === 'QRIS' && !qrisGenerated) {
-            const inputNominal = document.getElementById('inputJumlahBayar');
-            const nominal = parseFloat(inputNominal.value) || Math.round(sisaAktual);
-            inputNominal.value = nominal;
-            areaQris.classList.remove('d-none');
-            generateQris(nominal);
-        }
-    });
-
     // Jika sudah ada nominal di session (dari redirect), generate otomatis
     const nominalAwal = @json(session('qris_amount'));
     if (nominalAwal !== null) {

@@ -560,6 +560,20 @@ class QrisGatewayTest extends TestCase
         $this->assertSame(1, Pembayaran::where('id_transaksi', $transaksi->id_transaksi)->count());
     }
 
+    public function test_halaman_bayar_nanti_tidak_membuat_qris_saat_metode_dipilih_sebelum_konfirmasi(): void
+    {
+        $user = $this->createUser();
+        $transaksi = $this->createTransaksiBelumBayar($user);
+
+        $response = $this->actingAs($user)->get(route('transaksi.show', $transaksi->id_transaksi));
+
+        $response->assertOk()
+            ->assertSee('id="btnKonfirmasiTipeBayar"', false)
+            ->assertSee("if (this.value === 'QRIS' && !typeChoice && !paymentTypeLocked && initialQrisAmount === null && !qrisGenerated)", false)
+            ->assertDontSee("if (this.value === 'QRIS' && !qrisGenerated)", false);
+        $this->assertSame(1, substr_count($response->getContent(), "selectMetode.addEventListener('change'"));
+    }
+
     public function test_halaman_pembayaran_memakai_satu_pilihan_metode_dan_satu_nominal(): void
     {
         $user = $this->createUser();

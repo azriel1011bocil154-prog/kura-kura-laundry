@@ -21,8 +21,5 @@
     # Send Requests To Front Controller...
     RewriteCond %{REQUEST_FILENAME} !-d
     RewriteCond %{REQUEST_FILENAME} !-f
-    # Allow direct access to setup/test files
-    RewriteCond %{REQUEST_URI} !^/setup-production\.php$
-    RewriteCond %{REQUEST_URI} !^/test\.php$
     RewriteRule ^ index.php [L]
 </IfModule>

@@ -9,7 +9,7 @@
     $lockedQrisAmount = session('qris_amount', $qrisPending ? $qrisTerakhir?->amount : null);
     $paymentModeLocked = session()->has('qris_amount') || $qrisPending || $qrisTerakhir?->status === 'paid';
     $qrisAmountForDisplay = $lockedQrisAmount ?? $qrisTerakhir?->amount;
-    $paymentModeLabel = $qrisAmountForDisplay !== null && (float) $qrisAmountForDisplay < (float) $sisaAktual ? 'DP awal' : 'Lunas';
+    $paymentModeLabel = $qrisAmountForDisplay !== null && (float) $qrisAmountForDisplay < (float) $transaksi->total_harga ? 'DP awal' : 'Lunas';
 @endphp
 
 <!-- Header Bar Terpadu -->
@@ -228,13 +228,13 @@
                     <div class="col-4">
                         <div class="p-2 rounded bg-success-subtle border border-success-subtle">
                             <div class="text-muted" style="font-size: 0.72rem;">Sudah Dibayar</div>
-                            <div class="fw-bold small text-success">{{ $transaksi->total_dibayar_formatted }}</div>
+                            <div class="fw-bold small text-success" id="summaryTotalDibayar">{{ $transaksi->total_dibayar_formatted }}</div>
                         </div>
                     </div>
                     <div class="col-4">
                         <div class="p-2 rounded {{ $sisaAktual > 0 ? 'bg-danger-subtle border border-danger-subtle' : 'bg-secondary-subtle' }}">
                             <div class="text-muted" style="font-size: 0.72rem;">Sisa Tagihan</div>
-                            <div class="fw-bold small {{ $sisaAktual > 0 ? 'text-danger' : 'text-secondary' }}">{{ $transaksi->sisa_tagihan_formatted }}</div>
+                            <div class="fw-bold small {{ $sisaAktual > 0 ? 'text-danger' : 'text-secondary' }}" id="summarySisaTagihan">{{ $transaksi->sisa_tagihan_aktual_formatted }}</div>
                         </div>
                     </div>
                 </div>
@@ -799,6 +799,10 @@ document.addEventListener('DOMContentLoaded', function () {
         const remainingAmount = {{ (float) $transaksi->sisa_tagihan_aktual }};
         const paidShare = existingQris.status === 'paid' && Math.abs(paidAmount - Number(existingQris.amount)) <= 0.01;
         const nextSettlementAmount = existingQris.status === 'paid' && remainingAmount > 0.01;
+        const summaryPaid = document.getElementById('summaryTotalDibayar');
+        const summaryRemaining = document.getElementById('summarySisaTagihan');
+        if (summaryPaid) summaryPaid.textContent = formatRupiah(paidAmount);
+        if (summaryRemaining) summaryRemaining.textContent = formatRupiah(remainingAmount);
         if (existingQris.status === 'paid') {
             noteQris.textContent = paidShare
                 ? 'Pembayaran QRIS ini sudah tercatat di riwayat nota.'

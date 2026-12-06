@@ -331,6 +331,33 @@ class QrisGatewayTest extends TestCase
     }
 
     // --- Konfirmasi manual: hanya menghasilkan satu pembayaran untuk order QRIS ---
+    public function test_manual_confirm_pending_qris_tercatat_dan_idempoten(): void
+    {
+        $user = $this->createUser();
+        $transaksi = $this->createTransaksiBelumBayar($user);
+        $qris = $this->buatQris($transaksi, $user, 'MANUAL-PENDING', 3000);
+        $response = $this->actingAs($user)->withoutMiddleware(VerifyCsrfToken::class)
+            ->postJson(route('transaksi.qris.manual-confirm', $transaksi->id_transaksi), [
+                'order_id' => $qris->order_id, 'confirmed' => true, 'reason' => 'Dana terlihat masuk',
+            ]);
+        $response->assertOk()->assertJson(['success' => true]);
+        $this->assertDatabaseHas('qris_transaksi', ['order_id' => $qris->order_id, 'status' => QrisTransaksi::STATUS_PAID]);
+        $this->assertDatabaseHas('pembayaran', ['id_transaksi' => $transaksi->id_transaksi, 'jumlah_bayar' => 3000]);
+        $this->assertDatabaseHas('transaksi', ['id_transaksi' => $transaksi->id_transaksi, 'total_bayar' => 3000, 'sisa_tagihan' => 77000, 'status_pembayaran' => Transaksi::BAYAR_DP]);
+        $this->get(route('transaksi.show', $transaksi->id_transaksi))
+            ->assertOk()
+            ->assertSee('Total Nota')
+            ->assertSee('Sudah Dibayar')
+            ->assertSee('Sisa Tagihan')
+            ->assertSee('Rp 80.000')
+            ->assertSee('Rp 3.000')
+            ->assertSee('Rp 77.000');
+        $this->actingAs($user)->withoutMiddleware(VerifyCsrfToken::class)->postJson(route('transaksi.qris.manual-confirm', $transaksi->id_transaksi), [
+            'order_id' => $qris->order_id, 'confirmed' => true, 'reason' => 'Klik ulang tombol',
+        ])->assertOk();
+        $this->assertDatabaseCount('pembayaran', 1);
+    }
+
     public function test_manual_confirm_mencatat_pembayaran_satu_kali_dan_sinkron(): void
     {
         $user = $this->createUser();

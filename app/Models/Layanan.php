@@ -83,6 +83,30 @@ class Layanan extends Model
         return $query->where('status_aktif', true);
     }
 
+    /**
+     * Layanan yang masih dapat menerima pesanan: tanpa batas (max_menerima NULL)
+     * atau sisa kapasitas > 0. Jumlah aktif dihitung dari detail transaksi yang
+     * belum lunas, konsisten dengan accessor jumlah_aktif.
+     */
+    public function scopeKapasitasTersedia(Builder $query): Builder
+    {
+        $layanan = $this->getTable();
+
+        return $query->where(function (Builder $q) use ($layanan) {
+            $q->whereNull("{$layanan}.max_menerima")
+                ->orWhereRaw(
+                    "({$layanan}.max_menerima - COALESCE((
+                        SELECT SUM(dt.jumlah)
+                        FROM detail_transaksi AS dt
+                        INNER JOIN transaksi AS t ON t.id_transaksi = dt.id_transaksi
+                        WHERE dt.id_layanan = {$layanan}.id_layanan
+                          AND t.status_pembayaran != ?
+                    ), 0)) > 0",
+                    [Transaksi::BAYAR_LUNAS]
+                );
+        });
+    }
+
     public function detailTransaksi(): ?HasMany
     {
         if (class_exists(\App\Models\DetailTransaksi::class)) {

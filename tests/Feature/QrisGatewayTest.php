@@ -330,33 +330,42 @@ class QrisGatewayTest extends TestCase
         Http::assertSentCount(1);
     }
 
-    // --- 7. Webhook settlement signature valid → status paid, pembayaran tercatat, transaksi Lunas ---
+    // --- Konfirmasi manual: hanya menghasilkan satu pembayaran untuk order QRIS ---
     public function test_manual_confirm_mencatat_pembayaran_satu_kali_dan_sinkron(): void
     {
         $user = $this->createUser();
         $transaksi = $this->createTransaksiBelumBayar($user);
         $qris = $this->buatQris($transaksi, $user, 'MANUAL', 30000);
-        Http::fake(['api.sandbox.midtrans.com/v2/*/status' => Http::response([
-            'order_id' => $qris->order_id,
-            'transaction_status' => 'settlement',
-            'gross_amount' => '30000',
-        ], 200)]);
 
         $response = $this->actingAs($user)
             ->withoutMiddleware(VerifyCsrfToken::class)
-            ->postJson(route('transaksi.qris.manual-confirm', $transaksi->id_transaksi), ['order_id' => $qris->order_id, 'confirmed' => true]);
+            ->postJson(route('transaksi.qris.manual-confirm', $transaksi->id_transaksi), [
+                'order_id' => $qris->order_id,
+                'confirmed' => true,
+                'reason' => 'Sudah cek mutasi masuk',
+            ]);
 
         $response->assertOk()->assertJson(['success' => true]);
         $this->assertDatabaseHas('qris_transaksi', ['order_id' => $qris->order_id, 'status' => QrisTransaksi::STATUS_PAID]);
-        $this->assertDatabaseHas('pembayaran', ['id_transaksi' => $transaksi->id_transaksi, 'jumlah_bayar' => 30000]);
+        $this->assertDatabaseHas('pembayaran', [
+            'id_transaksi' => $transaksi->id_transaksi,
+            'jumlah_bayar' => 30000,
+            'metode_pembayaran' => Pembayaran::METODE_QRIS,
+            'keterangan' => 'Konfirmasi kasir QRIS: Sudah cek mutasi masuk',
+        ]);
         $this->assertDatabaseHas('transaksi', ['id_transaksi' => $transaksi->id_transaksi, 'total_bayar' => 30000, 'sisa_tagihan' => 50000, 'status_pembayaran' => Transaksi::BAYAR_DP]);
 
         $this->actingAs($user)->withoutMiddleware(VerifyCsrfToken::class)
-            ->postJson(route('transaksi.qris.manual-confirm', $transaksi->id_transaksi), ['order_id' => $qris->order_id, 'confirmed' => true])->assertOk();
+            ->postJson(route('transaksi.qris.manual-confirm', $transaksi->id_transaksi), [
+                'order_id' => $qris->order_id,
+                'confirmed' => true,
+                'reason' => 'Klik ulang verifikasi',
+            ])->assertOk();
         $this->assertDatabaseCount('pembayaran', 1);
     }
 
-    public function test_manual_confirm_menolak_pending_tanpa_mencatat_pembayaran(): void
+
+    public function test_manual_confirm_menandai_qris_pending_lunas_dan_mencatat_audit(): void
     {
         $user = $this->createUser();
         $transaksi = $this->createTransaksiBelumBayar($user);
@@ -368,11 +377,54 @@ class QrisGatewayTest extends TestCase
         ], 200)]);
 
         $response = $this->actingAs($user)->withoutMiddleware(VerifyCsrfToken::class)
-            ->postJson(route('transaksi.qris.manual-confirm', $transaksi->id_transaksi), ['order_id' => $qris->order_id, 'confirmed' => true]);
+            ->postJson(route('transaksi.qris.manual-confirm', $transaksi->id_transaksi), [
+                'order_id' => $qris->order_id,
+                'confirmed' => true,
+                'reason' => 'Sudah cek mutasi masuk',
+            ]);
 
-        $response->assertStatus(409)->assertJson(['success' => false]);
+        $response->assertOk()->assertJson(['success' => true]);
+        $this->assertDatabaseHas('qris_transaksi', [
+            'order_id' => $qris->order_id,
+            'status' => QrisTransaksi::STATUS_PAID,
+            'id_pembayaran' => Pembayaran::where('id_transaksi', $transaksi->id_transaksi)->value('id_pembayaran'),
+        ]);
+        $this->assertDatabaseHas('pembayaran', [
+            'id_transaksi' => $transaksi->id_transaksi,
+            'jumlah_bayar' => 30000,
+            'metode_pembayaran' => Pembayaran::METODE_QRIS,
+            'keterangan' => 'Konfirmasi kasir QRIS: Sudah cek mutasi masuk',
+        ]);
+        $this->assertDatabaseHas('transaksi', [
+            'id_transaksi' => $transaksi->id_transaksi,
+            'total_bayar' => 30000,
+            'sisa_tagihan' => 50000,
+            'status_pembayaran' => Transaksi::BAYAR_DP,
+        ]);
+
+        $this->actingAs($user)->withoutMiddleware(VerifyCsrfToken::class)
+            ->postJson(route('transaksi.qris.manual-confirm', $transaksi->id_transaksi), [
+                'order_id' => $qris->order_id,
+                'confirmed' => true,
+                'reason' => 'Klik ulang verifikasi',
+            ])->assertOk();
+        $this->assertDatabaseCount('pembayaran', 1);
+    }
+
+    public function test_konfirmasi_qris_wajib_menyertakan_alasan_audit(): void
+    {
+        $user = $this->createUser();
+        $transaksi = $this->createTransaksiBelumBayar($user);
+        $qris = $this->buatQris($transaksi, $user, 'MANUAL-NO-REASON', 30000);
+
+        $response = $this->actingAs($user)->withoutMiddleware(VerifyCsrfToken::class)
+            ->postJson(route('transaksi.qris.manual-confirm', $transaksi->id_transaksi), [
+                'order_id' => $qris->order_id,
+                'confirmed' => true,
+            ]);
+
+        $response->assertUnprocessable()->assertJsonValidationErrors('reason');
         $this->assertDatabaseCount('pembayaran', 0);
-        $this->assertDatabaseHas('qris_transaksi', ['order_id' => $qris->order_id, 'status' => QrisTransaksi::STATUS_PENDING]);
     }
 
     public function test_manual_confirm_menolak_order_id_qris_milik_transaksi_lain(): void
@@ -385,7 +437,7 @@ class QrisGatewayTest extends TestCase
         $qris = $this->buatQris($lain, $user, 'OTHER');
 
         $this->actingAs($user)->withoutMiddleware(VerifyCsrfToken::class)
-            ->postJson(route('transaksi.qris.manual-confirm', $transaksi->id_transaksi), ['order_id' => $qris->order_id, 'confirmed' => true])
+            ->postJson(route('transaksi.qris.manual-confirm', $transaksi->id_transaksi), ['order_id' => $qris->order_id, 'confirmed' => true, 'reason' => 'Sudah cek mutasi masuk'])
             ->assertNotFound();
         $this->assertDatabaseCount('pembayaran', 0);
     }
@@ -588,6 +640,7 @@ class QrisGatewayTest extends TestCase
 
         $response->assertOk()
             ->assertSee('id="btnKonfirmasiTipeBayar"', false)
+            ->assertSee('id="modalKonfirmasiQris"', false)
             ->assertSee("selectMetode.addEventListener('change', syncMetodeBayar)", false)
             ->assertDontSee("if (this.value === 'QRIS' && !qrisGenerated)", false);
         $this->assertSame(1, substr_count($response->getContent(), "selectMetode.addEventListener('change'"));

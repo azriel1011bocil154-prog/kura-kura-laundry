@@ -5,6 +5,10 @@
     $sisaAktual = $transaksi->sisa_tagihan_aktual;
     $isDp = $transaksi->isDp();
     $isLunas = $transaksi->isLunas();
+    $qrisPending = $qrisTerakhir?->status === 'pending';
+    $lockedQrisAmount = session('qris_amount', $qrisPending ? $qrisTerakhir?->amount : null);
+    $paymentModeLocked = session()->has('qris_amount') || $qrisPending || $qrisTerakhir?->status === 'paid';
+    $paymentModeLabel = $isDp ? 'DP awal' : ($lockedQrisAmount !== null && (float) $lockedQrisAmount < (float) $sisaAktual ? 'DP awal' : 'Lunas');
 @endphp
 
 <!-- Header Bar Terpadu -->
@@ -210,6 +214,9 @@
                 <h6 class="mb-0 fw-bold"><i class="bi bi-cash-coin text-purple me-2"></i>Pembayaran &amp; QRIS Otomatis</h6>
             </div>
             <div class="card-body">
+                @if(session()->has('success'))
+                    <div class="alert alert-success small py-2" role="status"><i class="bi bi-check-circle-fill me-1"></i>{{ session('success') }}</div>
+                @endif
                 <div class="row g-2 text-center mb-3">
                     <div class="col-4">
                         <div class="p-2 rounded bg-light border">
@@ -251,9 +258,17 @@
                         </div>
                     @endif
 
-                    <form action="{{ route('pembayaran.store', $transaksi->id_transaksi) }}" method="POST" id="formCatatBayar" class="{{ $qrisTerakhir?->status === 'pending' ? 'd-none' : '' }}">
+                    @if($paymentModeLocked && !$isDp)
+                        <div class="alert alert-info small py-2 mb-3">
+                            <i class="bi bi-lock-fill me-1"></i>Alur pembayaran awal terkunci: <strong>{{ $paymentModeLabel }}</strong> · QRIS <strong>Rp {{ number_format((float) $lockedQrisAmount, 0, ',', '.') }}</strong>. QRIS akan ditampilkan di bawah; metode dan nominal awal tidak bisa diganti.
+                        </div>
+                    @endif
+                    <form action="{{ route('pembayaran.store', $transaksi->id_transaksi) }}" method="POST" id="formCatatBayar" class="{{ ($qrisPending || $paymentModeLocked) ? 'd-none' : '' }}">
                         @csrf
-                        @if(!$isDp && !session()->has('qris_amount') && !$qrisTerakhir)
+                        @if($paymentModeLocked)
+                            <input type="hidden" name="metode_pembayaran" value="QRIS">
+                        @endif
+                        @if(!$paymentModeLocked && !$isDp && !session()->has('qris_amount') && !$qrisTerakhir)
                             <div class="mb-3" id="paymentTypeChoice">
                                 <label class="form-label small fw-semibold">Pilih Jenis Pembayaran</label>
                                 <div class="btn-group w-100" role="group">
@@ -303,6 +318,7 @@
                             </div>
                         </div>
 
+                        <div id="qrisFlowNotice" class="d-none small mt-2" role="status"></div>
                         <button type="submit" id="btnSubmitPembayaran" class="btn btn-purple w-100">
                             <i class="bi bi-check2-circle"></i>
                             <span>Simpan Pembayaran</span>
@@ -325,16 +341,37 @@
                                 <div id="qrisGatewayCountdown" class="fw-bold text-danger small text-center mb-2"></div>
                                 <span class="badge bg-info text-dark d-block text-center mb-2" id="qrisGatewayBadge">Menunggu Pembayaran</span>
 
-                                <!-- Manual Confirmation Button (for delayed webhook) -->
+                                <!-- Manual cashier confirmation: explicit override with audit reason -->
                                 <div id="qrisManualConfirm" class="d-none">
                                     <hr class="my-2">
-                                    <div class="alert alert-warning small py-2 mb-2">
-                                        <i class="bi bi-exclamation-triangle me-1"></i>
-                                        Status QRIS masih perlu dicek ke Midtrans. Tombol ini hanya rekonsiliasi; pembayaran tidak dicatat jika Midtrans belum menyatakan berhasil.
+                                    <div class="alert alert-info small py-2 mb-2">
+                                        <i class="bi bi-info-circle me-1"></i>Sudah menerima pembayaran? Tandai selesai di sini. Nominal QRIS akan masuk ke riwayat dan sisa tagihan langsung dihitung ulang.
                                     </div>
-                                    <button type="button" id="btnKonfirmasiQrisMasuk" class="btn btn-warning w-100">
-                                        <i class="bi bi-check-circle me-1"></i>Konfirmasi Pembayaran QRIS Masuk (Manual)
+                                    <button type="button" id="btnKonfirmasiQrisMasuk" class="btn btn-outline-success w-100">
+                                        <i class="bi bi-check2-circle me-1"></i>Tandai QRIS Sudah Dibayar
                                     </button>
+                                </div>
+
+                                <div class="modal fade" id="modalKonfirmasiQris" tabindex="-1" aria-labelledby="modalKonfirmasiQrisLabel" aria-hidden="true">
+                                    <div class="modal-dialog modal-dialog-centered">
+                                        <div class="modal-content border-0 shadow-lg rounded-4 overflow-hidden">
+                                            <div class="modal-header border-0 text-white" style="background:linear-gradient(135deg,#198754,#20c997)">
+                                                <div><div class="small opacity-75">KONFIRMASI PEMBAYARAN</div><h5 class="modal-title fw-bold" id="modalKonfirmasiQrisLabel"><i class="bi bi-qr-code me-2"></i>QRIS sudah dibayar?</h5></div>
+                                                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Tutup"></button>
+                                            </div>
+                                            <div class="modal-body p-4">
+                                                <div class="d-flex justify-content-between rounded-3 bg-light p-3 mb-3"><span class="text-muted">Nominal QRIS</span><strong class="text-success" id="modalQrisNominal">-</strong></div>
+                                                <label for="alasanKonfirmasiQris" class="form-label fw-semibold">Catatan kasir <span class="text-danger">*</span></label>
+                                                <textarea id="alasanKonfirmasiQris" class="form-control" rows="2" minlength="8" maxlength="300" placeholder="Contoh: pembayaran terlihat masuk di mutasi QRIS" required></textarea>
+                                                <div class="form-text">Pembayaran akan dicatat ke riwayat nota dan sisa tagihan dihitung ulang. Pastikan dana benar-benar diterima.</div>
+                                                <div id="errorKonfirmasiQris" class="alert alert-danger small mt-3 mb-0 d-none"></div>
+                                            </div>
+                                            <div class="modal-footer border-0 px-4 pb-4 pt-0">
+                                                <button type="button" class="btn btn-light" data-bs-dismiss="modal">Batal</button>
+                                                <button type="button" id="btnLanjutKonfirmasiQris" class="btn btn-success"><i class="bi bi-check2-circle me-1"></i>Tandai Sudah Dibayar</button>
+                                            </div>
+                                        </div>
+                                    </div>
                                 </div>
 
                                 <!-- WhatsApp Send Button (after payment confirmed) -->
@@ -412,6 +449,14 @@ document.addEventListener('DOMContentLoaded', function () {
     const linkPrint = document.getElementById('linkPrintNotaQris');
     const sisaAktual = {{ (int) round($sisaAktual) }};
     const gatewayConfigured = @json((bool) config('services.midtrans.server_key'));
+    const paymentModeLocked = @json($paymentModeLocked);
+    const initialAmount = @json($lockedQrisAmount);
+    if (paymentModeLocked) {
+        selectMetode.value = 'QRIS';
+        selectMetode.disabled = true;
+        if (initialAmount !== null) { inputNominal.value = initialAmount; inputNominal.readOnly = true; }
+        if (submitBayar) submitBayar.disabled = true;
+    }
     let dpLocked = false;
     const confirmTypeButton = document.getElementById('btnKonfirmasiTipeBayar');
     const typeChoice = document.getElementById('paymentTypeChoice');
@@ -435,7 +480,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
     let paymentTypeLocked = false;
     // Bayar Nanti harus lewat tombol OK; cegah submit QRIS/tunai sebelum tipe dikonfirmasi.
-    if (typeChoice) submitBayar.disabled = true;
+    if (typeChoice && !paymentModeLocked) submitBayar.disabled = true;
     selectMetode.addEventListener('change', syncMetodeBayar);
     syncMetodeBayar();
 
@@ -444,14 +489,18 @@ document.addEventListener('DOMContentLoaded', function () {
             const mode = document.querySelector('input[name="mode_bayar_ui"]:checked')?.value || 'lunas';
             const amount = parseFloat(inputNominal.value);
             if (!Number.isFinite(amount) || amount <= 0 || amount > sisaAktual || (mode === 'dp' && amount >= sisaAktual)) {
-                alert(mode === 'dp' ? 'Nominal DP harus lebih dari 0 dan kurang dari sisa tagihan.' : 'Nominal pelunasan tidak valid.');
+                const notice = document.getElementById('qrisFlowNotice');
+                if (notice) { notice.className = 'alert alert-danger small mt-2'; notice.textContent = mode === 'dp' ? 'Nominal DP harus lebih dari 0 dan kurang dari sisa tagihan.' : 'Nominal pelunasan tidak valid.'; }
                 return;
             }
             inputNominal.readOnly = true;
             paymentTypeLocked = true;
-            typeChoice.classList.add('d-none');
+            if (typeChoice) typeChoice.classList.add('d-none');
             selectMetode.value = 'QRIS';
+            selectMetode.disabled = true;
             syncMetodeBayar();
+            const keteranganBayar = document.getElementById('inputKeteranganBayar');
+            if (keteranganBayar) keteranganBayar.value = mode === 'dp' ? 'DP awal' : 'Lunas';
             updatePrintNominal();
             document.getElementById('qrisGatewayArea')?.classList.remove('d-none');
             generateQris(amount);
@@ -472,6 +521,7 @@ document.addEventListener('DOMContentLoaded', function () {
     });
 
     radiosMode.forEach(radio => radio.addEventListener('change', function () {
+        if (paymentModeLocked) return;
         dpLocked = false;
         if (this.value === 'lunas') {
             inputNominal.value = sisaAktual;
@@ -512,6 +562,12 @@ document.addEventListener('DOMContentLoaded', function () {
     const elBadge = document.getElementById('qrisGatewayBadge');
     const manualConfirmDiv = document.getElementById('qrisManualConfirm');
     const btnManualConfirm = document.getElementById('btnKonfirmasiQrisMasuk');
+    const modalConfirmEl = document.getElementById('modalKonfirmasiQris');
+    const modalConfirm = modalConfirmEl && typeof bootstrap !== 'undefined' ? new bootstrap.Modal(modalConfirmEl) : null;
+    const btnConfirmQris = document.getElementById('btnLanjutKonfirmasiQris');
+    const amountConfirmEl = document.getElementById('modalQrisNominal');
+    const reasonConfirmEl = document.getElementById('alasanKonfirmasiQris');
+    const confirmErrorEl = document.getElementById('errorKonfirmasiQris');
     const whatsappBtnDiv = document.getElementById('qrisWhatsAppBtn');
     const btnWhatsApp = document.getElementById('btnKirimWaQris');
     const gatewayConfigured = @json((bool) config('services.midtrans.server_key'));
@@ -671,6 +727,15 @@ document.addEventListener('DOMContentLoaded', function () {
             }
             currentOrderId = data.order_id;
             qrisGenerated = true;
+            areaQris.dataset.activeAmount = String(data.amount);
+            const lockedForm = document.getElementById('formCatatBayar');
+            if (lockedForm) lockedForm.classList.add('d-none');
+            const lockedChoice = document.getElementById('paymentTypeChoice');
+            if (lockedChoice) lockedChoice.classList.add('d-none');
+            const visibleAmount = document.getElementById('inputJumlahBayar');
+            if (visibleAmount) { visibleAmount.value = data.amount; visibleAmount.readOnly = true; }
+            const amountConfirmation = document.getElementById('modalQrisNominal');
+            if (amountConfirmation) amountConfirmation.textContent = formatRupiah(data.amount);
             qrCodeContainer.innerHTML = '';
             if (data.qr_string && typeof QRCode !== 'undefined') {
                 new QRCode(qrCodeContainer, {
@@ -717,14 +782,30 @@ document.addEventListener('DOMContentLoaded', function () {
             const image = document.createElement('img'); image.src = existingQris.qr_url; image.alt = 'QRIS pembayaran'; image.width = 220; image.height = 220; qrCodeContainer.appendChild(image);
         }
         elAmount.textContent = formatRupiah(existingQris.amount);
-        elExpires.textContent = existingQris.expires_at ? new Date(existingQris.expires_at).toLocaleString('id-ID') : '-';
+        areaQris.dataset.activeAmount = String(existingQris.amount);
+        if (amountConfirmEl) amountConfirmEl.textContent = formatRupiah(existingQris.amount);
+        const lockedForm = document.getElementById('formCatatBayar');
+        if (lockedForm) lockedForm.classList.add('d-none');
+        const lockedChoice = document.getElementById('paymentTypeChoice');
+        if (lockedChoice) lockedChoice.classList.add('d-none');
+        const visibleAmount = document.getElementById('inputJumlahBayar');
+        if (visibleAmount) { visibleAmount.value = existingQris.amount; visibleAmount.readOnly = true; }
+        const methodSelect = document.getElementById('selectMetodeBayar');
+        if (methodSelect) methodSelect.value = 'QRIS';
         areaQris.classList.remove('d-none');
         setBadge(existingQris.status);
+        const paidAmount = {{ (float) $transaksi->total_dibayar }};
+        const remainingAmount = {{ (float) $transaksi->sisa_tagihan_aktual }};
+        const paidShare = existingQris.status === 'paid' && Math.abs(paidAmount - Number(existingQris.amount)) <= 0.01;
+        const nextSettlementAmount = existingQris.status === 'paid' && remainingAmount > 0.01;
         if (existingQris.status === 'paid') {
-            noteQris.textContent = 'Pembayaran QRIS sudah terkonfirmasi.';
+            noteQris.textContent = paidShare
+                ? 'Pembayaran QRIS ini sudah tercatat di riwayat nota.'
+                : (nextSettlementAmount ? 'Pembayaran QRIS tercatat. Tagihan sekarang hanya menyisakan ' + formatRupiah(remainingAmount) + '.' : 'Pembayaran QRIS sudah selesai.');
             whatsappBtnDiv.classList.remove('d-none');
         } else {
-            whatsappBtnDiv.classList.remove('d-none');
+            noteQris.textContent = 'QRIS resmi Midtrans. Konfirmasi pembayaran di aplikasi setelah menerima dana.';
+            manualConfirmDiv.classList.remove('d-none');
             updateCountdown(existingQris.expires_at);
             pollingTimer = setInterval(pollStatus, 4000);
             pollStatus();
@@ -746,40 +827,41 @@ document.addEventListener('DOMContentLoaded', function () {
         generateQris(nominalAwal);
     }
 
-    // Manual Confirmation Button Handler
-    if (btnManualConfirm) {
+    // Confirm cashier override in a clear modal; never use native browser alerts.
+    if (btnManualConfirm && modalConfirm && btnConfirmQris) {
         btnManualConfirm.addEventListener('click', function () {
             if (!currentOrderId) return;
-            if (!confirm('Kamu sudah memverifikasi bukti pembayaran di aplikasi merchant Midtrans dan nominalnya cocok? Konfirmasi ini akan mencatat pembayaran manual meski status gateway belum settlement.')) return;
-
-            btnManualConfirm.disabled = true;
-            btnManualConfirm.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Memproses...';
-
-            fetch(urlManualConfirm, {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'Accept': 'application/json',
-                    'X-CSRF-TOKEN': '{{ csrf_token() }}',
-                },
-                body: JSON.stringify({ order_id: currentOrderId, confirmed: true }),
-            })
-            .then(r => r.json())
-            .then(data => {
-                btnManualConfirm.disabled = false;
-                btnManualConfirm.innerHTML = '<i class="bi bi-check-circle me-1"></i>Konfirmasi Pembayaran QRIS Masuk (Manual)';
-                if (data.success) {
-                    alert('Pembayaran QRIS berhasil dikonfirmasi dan dicatat!');
-                    location.reload();
-                } else {
-                    alert('Gagal konfirmasi: ' + (data.message || 'Unknown error'));
-                }
-            })
-            .catch(() => {
-                btnManualConfirm.disabled = false;
-                btnManualConfirm.innerHTML = '<i class="bi bi-check-circle me-1"></i>Konfirmasi Pembayaran QRIS Masuk (Manual)';
-                alert('Terjadi kesalahan jaringan. Silakan coba lagi.');
-            });
+            confirmErrorEl?.classList.add('d-none');
+            if (reasonConfirmEl) reasonConfirmEl.value = '';
+            if (amountConfirmEl) amountConfirmEl.textContent = elAmount.textContent || '-';
+            modalConfirm.show();
+        });
+        btnConfirmQris.addEventListener('click', async function () {
+            const reason = reasonConfirmEl?.value.trim() || '';
+            if (reason.length < 8) {
+                confirmErrorEl.textContent = 'Tulis catatan singkat (minimal 8 karakter) agar konfirmasi tercatat.';
+                confirmErrorEl.classList.remove('d-none');
+                return;
+            }
+            btnConfirmQris.disabled = true;
+            btnConfirmQris.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Menyimpan pembayaran...';
+            try {
+                const response = await fetch(urlManualConfirm, {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': '{{ csrf_token() }}'},
+                    body: JSON.stringify({order_id: currentOrderId, confirmed: true, reason})
+                });
+                const data = await response.json();
+                if (!response.ok || !data.success) throw new Error(data.message || 'Konfirmasi tidak berhasil.');
+                modalConfirm.hide();
+                location.reload();
+            } catch (error) {
+                confirmErrorEl.textContent = error.message || 'Koneksi gagal. Coba lagi.';
+                confirmErrorEl.classList.remove('d-none');
+            } finally {
+                btnConfirmQris.disabled = false;
+                btnConfirmQris.innerHTML = '<i class="bi bi-check2-circle me-1"></i>Tandai Sudah Dibayar';
+            }
         });
     }
 

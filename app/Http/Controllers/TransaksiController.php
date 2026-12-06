@@ -526,29 +526,69 @@ class TransaksiController extends Controller
      */
     public function manualConfirmQris(Request $request, Transaksi $transaksi): JsonResponse
     {
-        $request->validate([
+        $validated = $request->validate([
             'order_id' => ['required', 'string'],
             'confirmed' => ['required', 'accepted'],
+            'reason' => ['required', 'string', 'min:8', 'max:300'],
+        ], [
+            'reason.required' => 'Catatan konfirmasi kasir wajib diisi.',
+            'reason.min' => 'Catatan minimal 8 karakter.',
+            'reason.max' => 'Catatan maksimal 300 karakter.',
         ]);
 
-        $qris = $transaksi->qrisTransaksi()->where('order_id', $request->string('order_id'))->first();
+        $qris = $transaksi->qrisTransaksi()->where('order_id', $validated['order_id'])->first();
 
         if (! $qris) {
             return response()->json(['success' => false, 'message' => 'QRIS tidak ditemukan untuk nota ini.'], 404);
         }
 
-        // Tombol ini meminta rekonsiliasi, bukan override. Catat pembayaran hanya setelah Midtrans
-        // mengembalikan settlement/capture sah; status pending tidak boleh ditandai lunas manual.
-        $checked = app(MidtransQrisService::class)->checkStatus($qris);
-        if ($checked->status !== QrisTransaksi::STATUS_PAID) {
+        try {
+            $pembayaran = DB::transaction(function () use ($qris, $transaksi, $validated, $request) {
+                $lockedQris = QrisTransaksi::whereKey($qris->getKey())->lockForUpdate()->firstOrFail();
+                if ($lockedQris->status === QrisTransaksi::STATUS_PAID) {
+                    return $lockedQris->pembayaran;
+                }
+
+                // Tindakan ini adalah override kasir yang eksplisit, bukan verifikasi gateway.
+                // Pembayaran dicatat lewat service bersama dan alasan disimpan untuk audit.
+                $pembayaran = app(\App\Services\PembayaranService::class)->catatPembayaran(
+                    $transaksi,
+                    [
+                        'jumlah_bayar' => (float) $lockedQris->amount,
+                        'metode_pembayaran' => Pembayaran::METODE_QRIS,
+                        'tanggal_bayar' => now()->toDateTimeString(),
+                        'keterangan' => 'Konfirmasi kasir QRIS: ' . trim($validated['reason']),
+                    ],
+                    (int) $request->user()->id
+                );
+
+                $lockedQris->status = QrisTransaksi::STATUS_PAID;
+                $lockedQris->paid_at = now();
+                $lockedQris->id_pembayaran = $pembayaran->id_pembayaran;
+                $lockedQris->gateway_payload = array_merge($lockedQris->gateway_payload ?? [], [
+                    'manual_override' => [
+                        'confirmed_by' => (int) $request->user()->id,
+                        'confirmed_at' => now()->toIso8601String(),
+                        'reason' => trim($validated['reason']),
+                        'gateway_status_at_confirmation' => $lockedQris->status,
+                    ],
+                ]);
+                $lockedQris->save();
+
+                return $pembayaran;
+            });
+        } catch (ValidationException $e) {
             return response()->json([
                 'success' => false,
-                'message' => 'Midtrans belum mengonfirmasi pembayaran (status: ' . $checked->status . '). Belum ada pembayaran yang dicatat. Periksa mutasi/portal Midtrans dan coba lagi.',
+                'message' => $e->errors()['jumlah_bayar'][0] ?? 'Pembayaran QRIS tidak dapat dicatat untuk nota ini.',
             ], 409);
         }
 
-        return response()->json(['success' => true, 'message' => 'Pembayaran sudah terverifikasi Midtrans dan tercatat.']);
-
+        return response()->json([
+            'success' => true,
+            'message' => 'Pembayaran QRIS ditandai selesai dan tercatat pada riwayat nota.',
+            'payment_code' => $pembayaran?->kode_pembayaran,
+        ]);
     }
 
     /**

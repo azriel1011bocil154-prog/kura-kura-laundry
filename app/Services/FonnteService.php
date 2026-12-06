@@ -34,7 +34,8 @@ class FonnteService
     public function kirimNotifikasiPerubahanStatus(
         Transaksi $transaksi,
         DetailTransaksi $detail,
-        string $statusBaru
+        string $statusBaru,
+        ?string $catatan = null
     ): ?RiwayatNotifikasiWa {
         if (!Schema::hasTable('riwayat_notifikasi_wa')) {
             return null;
@@ -75,7 +76,7 @@ class FonnteService
         // 4. Susun format pesan WhatsApp dan simpan record awal
         $pelanggan = $transaksi->pelanggan ?? $detail->transaksi->pelanggan ?? null;
         $nomorTujuan = $pelanggan ? (string) $pelanggan->no_telepon : '';
-        $isiPesan = $this->susunPesanStatus($transaksi, $detail, $statusBaru);
+        $isiPesan = $this->susunPesanStatus($transaksi, $detail, $statusBaru, $catatan);
 
         $notifikasi = RiwayatNotifikasiWa::create([
             'id_transaksi'      => $transaksi->id_transaksi,
@@ -127,7 +128,8 @@ class FonnteService
     public function susunPesanStatus(
         Transaksi $transaksi,
         ?DetailTransaksi $detail,
-        string $statusTerbaru
+        string $statusTerbaru,
+        ?string $catatan = null
     ): string {
         $namaPelanggan = $transaksi->pelanggan->nama ?? 'Pelanggan Yth';
         $noNota = $transaksi->no_nota;
@@ -168,6 +170,11 @@ class FonnteService
 
         if ($statusTerbaru !== DetailTransaksi::STATUS_SUDAH_DIAMBIL) {
             $lines[] = "• Estimasi Selesai : {$estimasiText}";
+        }
+
+        $catatanTrim = trim((string) $catatan);
+        if ($catatanTrim !== '') {
+            $lines[] = "• Catatan : {$catatanTrim}";
         }
 
         $lines[] = "";

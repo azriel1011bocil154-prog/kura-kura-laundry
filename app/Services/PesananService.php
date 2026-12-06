@@ -148,7 +148,7 @@ class PesananService
         });
 
         if ($transaksiTerbaru && $statusBaruTerpilih) {
-            $this->siapkanHookNotifikasiTahap9($transaksiTerbaru, $updatedDetail, $statusBaruTerpilih);
+            $this->siapkanHookNotifikasiTahap9($transaksiTerbaru, $updatedDetail, $statusBaruTerpilih, $keterangan);
         }
 
         return $updatedDetail->fresh(['layanan', 'transaksi.pelanggan', 'pemakaianBahan.bahan', 'notifikasiWa']);
@@ -266,11 +266,12 @@ class PesananService
     protected function siapkanHookNotifikasiTahap9(
         Transaksi $transaksi,
         DetailTransaksi $detail,
-        string $statusBaru
+        string $statusBaru,
+        ?string $catatan = null
     ): void {
         try {
             if ($this->fonnteService) {
-                $this->fonnteService->kirimNotifikasiPerubahanStatus($transaksi, $detail, $statusBaru);
+                $this->fonnteService->kirimNotifikasiPerubahanStatus($transaksi, $detail, $statusBaru, $catatan);
             }
         } catch (Throwable $e) {
             // Perubahan status tetap tersimpan, tetapi kegagalan notifikasi harus terlihat di log.

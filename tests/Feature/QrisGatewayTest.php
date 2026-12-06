@@ -1262,6 +1262,15 @@ class QrisGatewayTest extends TestCase
         $this->assertStringContainsString('SUDAH DIAMBIL', $pesan);
         $this->assertStringNotContainsString('Estimasi Selesai', $pesan);
         $this->assertStringNotContainsString('sedang kami proses', $pesan);
+        $this->assertStringNotContainsString('Catatan :', $pesan);
+
+        $pesanDenganCatatan = app(\App\Services\FonnteService::class)->susunPesanStatus(
+            $transaksi,
+            null,
+            \App\Models\DetailTransaksi::STATUS_DICUCI,
+            'Dipisah karena luntur'
+        );
+        $this->assertStringContainsString('• Catatan : Dipisah karena luntur', $pesanDenganCatatan);
     }
 
     public function test_konfirmasi_pembayaran_qris_otomatis_dan_manual_mengirim_wa_satu_kali(): void

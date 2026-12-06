@@ -305,18 +305,40 @@
                 @endif
 
                 @if(!$isLunas)
-                    <form id="formQrisGateway" class="d-none">
-                        @csrf
-                        <input type="number" id="inputNominalQrisGateway" value="{{ session('qris_amount', round($sisaAktual, 2)) }}">
-                        <button type="submit" id="btnBuatQrisGateway">Buat QRIS</button>
-                    </form>
-                    <div id="qrisGatewayArea" class="text-center d-none mt-3">
-                        <div id="qrisGatewayCode" class="d-inline-block bg-white p-2 rounded border mb-2"></div>
-                        <div class="fw-bold">Nominal: <span id="qrisGatewayAmount"></span></div>
-                        <div id="qrisGatewayNote" class="small text-muted mt-1"></div>
-                        <div class="small text-muted">Berlaku sampai: <span id="qrisGatewayExpires"></span></div>
-                        <div id="qrisGatewayCountdown" class="fw-bold text-danger small mb-2"></div>
-                        <span class="badge bg-info text-dark" id="qrisGatewayBadge">Menunggu Pembayaran</span>
+                    <!-- QRIS Gateway Area (Auto-generated when QRIS method selected) -->
+                    <div id="qrisGatewayArea" class="d-none mt-3">
+                        <div class="card kkl-card border-0">
+                            <div class="card-header bg-white py-2">
+                                <h6 class="mb-0 fw-bold small"><i class="bi bi-qr-code-scan text-purple me-1"></i>QRIS Pembayaran Otomatis (Midtrans)</h6>
+                            </div>
+                            <div class="card-body">
+                                <div id="qrisGatewayCode" class="text-center mb-2"></div>
+                                <div class="fw-bold text-center mb-1">Nominal: <span id="qrisGatewayAmount"></span></div>
+                                <div id="qrisGatewayNote" class="small text-muted text-center mb-2"></div>
+                                <div class="small text-muted text-center mb-2">Berlaku sampai: <span id="qrisGatewayExpires"></span></div>
+                                <div id="qrisGatewayCountdown" class="fw-bold text-danger small text-center mb-2"></div>
+                                <span class="badge bg-info text-dark d-block text-center mb-2" id="qrisGatewayBadge">Menunggu Pembayaran</span>
+
+                                <!-- Manual Confirmation Button (for delayed webhook) -->
+                                <div id="qrisManualConfirm" class="d-none">
+                                    <hr class="my-2">
+                                    <div class="alert alert-warning small py-2 mb-2">
+                                        <i class="bi bi-exclamation-triangle me-1"></i>
+                                        Pembayaran QRIS terdeteksi tapi belum tercatat otomatis (webhook tertunda).
+                                    </div>
+                                    <button type="button" id="btnKonfirmasiQrisMasuk" class="btn btn-warning w-100">
+                                        <i class="bi bi-check-circle me-1"></i>Konfirmasi Pembayaran QRIS Masuk (Manual)
+                                    </button>
+                                </div>
+
+                                <!-- WhatsApp Send Button (after payment confirmed) -->
+                                <div id="qrisWhatsAppBtn" class="d-none mt-2">
+                                    <button type="button" id="btnKirimWaQris" class="btn btn-success w-100">
+                                        <i class="bi bi-whatsapp me-1"></i>Kirim QRIS &amp; Nota ke WhatsApp
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
                     </div>
                     <div id="qrisGatewayLoading" class="text-center d-none mt-3">Membuat QRIS...</div>
                     <div id="qrisGatewayError" class="alert alert-danger small py-2 mb-0 mt-2 d-none"></div>
@@ -381,8 +403,6 @@ document.addEventListener('DOMContentLoaded', function () {
     const selectMetode = document.getElementById('selectMetodeBayar');
     const formBayar = document.getElementById('formCatatBayar');
     const submitBayar = document.getElementById('btnSubmitPembayaran');
-    const formQris = document.getElementById('formQrisGateway');
-    const inputQris = document.getElementById('inputNominalQrisGateway');
     const linkPrint = document.getElementById('linkPrintNotaQris');
     const sisaAktual = {{ (int) round($sisaAktual) }};
     const gatewayConfigured = @json((bool) config('services.midtrans.server_key'));
@@ -411,8 +431,11 @@ document.addEventListener('DOMContentLoaded', function () {
         if (selectMetode.value === 'QRIS') {
             event.preventDefault();
             updatePrintNominal();
-            inputQris.value = inputNominal.value;
-            formQris.requestSubmit();
+            // Trigger QRIS generation via the new unified flow
+            const nominal = parseFloat(inputNominal.value);
+            if (nominal > 0) {
+                generateQris(nominal);
+            }
         }
         // Tunai: biarkan form submit normal
     });
@@ -462,9 +485,9 @@ document.addEventListener('DOMContentLoaded', function () {
     const sisaAktual = {{ round($sisaAktual, 2) }};
     const urlGenerate = '{{ route('transaksi.qris.generate', $transaksi->id_transaksi) }}';
     const urlStatus = '{{ route('transaksi.qris.status', $transaksi->id_transaksi) }}';
+    const urlManualConfirm = '{{ route('transaksi.qris.manual-confirm', $transaksi->id_transaksi) }}';
+    const whatsappUrl = '{{ route('transaksi.whatsapp', $transaksi->id_transaksi) }}';
 
-    const formQris = document.getElementById('formQrisGateway');
-    const inputNominal = document.getElementById('inputNominalQrisGateway');
     const areaQris = document.getElementById('qrisGatewayArea');
     const loadingQris = document.getElementById('qrisGatewayLoading');
     const errorQris = document.getElementById('qrisGatewayError');
@@ -474,14 +497,17 @@ document.addEventListener('DOMContentLoaded', function () {
     const elExpires = document.getElementById('qrisGatewayExpires');
     const elCountdown = document.getElementById('qrisGatewayCountdown');
     const elBadge = document.getElementById('qrisGatewayBadge');
+    const manualConfirmDiv = document.getElementById('qrisManualConfirm');
+    const btnManualConfirm = document.getElementById('btnKonfirmasiQrisMasuk');
+    const whatsappBtnDiv = document.getElementById('qrisWhatsAppBtn');
+    const btnWhatsApp = document.getElementById('btnKirimWaQris');
     const gatewayConfigured = @json((bool) config('services.midtrans.server_key'));
-    const whatsappUrl = '{{ route('transaksi.whatsapp', $transaksi->id_transaksi) }}'; // akan dibuat
 
     let pollingTimer = null;
     let currentOrderId = null;
     let qrisGenerated = false;
 
-    if (!formQris) return;
+    if (!areaQris) return;
 
     function formatRupiah(num) {
         return 'Rp ' + Math.round(num).toLocaleString('id-ID');
@@ -575,8 +601,9 @@ document.addEventListener('DOMContentLoaded', function () {
                 if (data.status === 'paid') {
                     setBadge('paid');
                     stopPolling();
-                    // Tambahkan tombol Kirim WA jika belum ada
-                    addWhatsAppButton(data);
+                    // Show WhatsApp button, hide manual confirm
+                    manualConfirmDiv.classList.add('d-none');
+                    whatsappBtnDiv.classList.remove('d-none');
                     setTimeout(() => location.reload(), 2000);
                 } else if (data.status === 'expired') {
                     setBadge('expired');
@@ -591,42 +618,15 @@ document.addEventListener('DOMContentLoaded', function () {
             .catch(() => {});
     }
 
-    function addWhatsAppButton(data) {
-        if (document.getElementById('btnKirimWaQris')) return;
-        const btn = document.createElement('button');
-        btn.id = 'btnKirimWaQris';
-        btn.type = 'button';
-        btn.className = 'btn btn-success btn-sm w-100 mt-2';
-        btn.innerHTML = '<i class="bi bi-whatsapp me-1"></i>Kirim QRIS & Nota ke WhatsApp';
-        btn.onclick = function() {
-            fetch(whatsappUrl, {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'X-CSRF-TOKEN': '{{ csrf_token() }}',
-                    'Accept': 'application/json'
-                },
-                body: JSON.stringify({ order_id: currentOrderId })
-            }).then(r => r.json()).then(res => {
-                if (res.success) {
-                    alert('Berhasil dikirim ke WhatsApp pelanggan!');
-                } else {
-                    alert('Gagal kirim WA: ' + (res.message || 'Unknown error'));
-                }
-            });
-        };
-        areaQris.appendChild(btn);
-    }
-
-    function generateQris() {
+    function generateQris(nominal) {
         hideError();
-        const nominal = parseFloat(inputNominal.value);
-        if (!nominal || nominal <= 0 || nominal > sisaAktual + 0.01) {
+        const amount = parseFloat(nominal);
+        if (!amount || amount <= 0 || amount > sisaAktual + 0.01) {
             showError('Nominal tidak valid. Maksimal: ' + formatRupiah(sisaAktual));
             return;
         }
         if (!gatewayConfigured) {
-            renderDemoQris(nominal);
+            renderDemoQris(amount);
             return;
         }
         qrCodeContainer.innerHTML = '';
@@ -634,6 +634,8 @@ document.addEventListener('DOMContentLoaded', function () {
         elCountdown.classList.remove('d-none');
         areaQris.classList.add('d-none');
         loadingQris.classList.remove('d-none');
+        manualConfirmDiv.classList.add('d-none');
+        whatsappBtnDiv.classList.add('d-none');
         fetch(urlGenerate, {
             method: 'POST',
             headers: {
@@ -641,7 +643,7 @@ document.addEventListener('DOMContentLoaded', function () {
                 'Accept': 'application/json',
                 'X-CSRF-TOKEN': '{{ csrf_token() }}',
             },
-            body: JSON.stringify({ jumlah_bayar: nominal }),
+            body: JSON.stringify({ jumlah_bayar: amount }),
         })
         .then(r => r.json().catch(() => ({})))
         .then(data => {
@@ -690,25 +692,85 @@ document.addEventListener('DOMContentLoaded', function () {
     const selectMetode = document.getElementById('selectMetodeBayar');
     selectMetode.addEventListener('change', function () {
         if (this.value === 'QRIS' && !qrisGenerated) {
-            inputNominal.value = inputNominal.value || Math.round(sisaAktual);
-            formQris.classList.remove('d-none');
-            generateQris();
+            const inputNominal = document.getElementById('inputJumlahBayar');
+            const nominal = parseFloat(inputNominal.value) || Math.round(sisaAktual);
+            inputNominal.value = nominal;
+            areaQris.classList.remove('d-none');
+            generateQris(nominal);
         }
     });
 
     // Jika sudah ada nominal di session (dari redirect), generate otomatis
     const nominalAwal = @json(session('qris_amount'));
     if (nominalAwal !== null) {
-        formQris.classList.remove('d-none');
+        const inputNominal = document.getElementById('inputJumlahBayar');
         inputNominal.value = nominalAwal;
-        generateQris();
+        areaQris.classList.remove('d-none');
+        generateQris(nominalAwal);
     }
 
-    // Form submit manual (fallback)
-    formQris.addEventListener('submit', function (e) {
-        e.preventDefault();
-        generateQris();
-    });
+    // Manual Confirmation Button Handler
+    if (btnManualConfirm) {
+        btnManualConfirm.addEventListener('click', function () {
+            if (!currentOrderId) return;
+            if (!confirm('Yakin pembayaran QRIS sudah masuk dan ingin dicatat manual? Pastikan nominal sudah benar.')) return;
+
+            btnManualConfirm.disabled = true;
+            btnManualConfirm.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Memproses...';
+
+            fetch(urlManualConfirm, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Accept': 'application/json',
+                    'X-CSRF-TOKEN': '{{ csrf_token() }}',
+                },
+                body: JSON.stringify({ order_id: currentOrderId }),
+            })
+            .then(r => r.json())
+            .then(data => {
+                btnManualConfirm.disabled = false;
+                btnManualConfirm.innerHTML = '<i class="bi bi-check-circle me-1"></i>Konfirmasi Pembayaran QRIS Masuk (Manual)';
+                if (data.success) {
+                    alert('Pembayaran QRIS berhasil dikonfirmasi dan dicatat!');
+                    location.reload();
+                } else {
+                    alert('Gagal konfirmasi: ' + (data.message || 'Unknown error'));
+                }
+            })
+            .catch(() => {
+                btnManualConfirm.disabled = false;
+                btnManualConfirm.innerHTML = '<i class="bi bi-check-circle me-1"></i>Konfirmasi Pembayaran QRIS Masuk (Manual)';
+                alert('Terjadi kesalahan jaringan. Silakan coba lagi.');
+            });
+        });
+    }
+
+    // WhatsApp Send Button Handler
+    if (btnWhatsApp) {
+        btnWhatsApp.addEventListener('click', function () {
+            if (!currentOrderId) return;
+            btnWhatsApp.disabled = true;
+            btnWhatsApp.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Mengirim...';
+            fetch(whatsappUrl, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRF-TOKEN': '{{ csrf_token() }}',
+                    'Accept': 'application/json'
+                },
+                body: JSON.stringify({ order_id: currentOrderId })
+            }).then(r => r.json()).then(res => {
+                btnWhatsApp.disabled = false;
+                btnWhatsApp.innerHTML = '<i class="bi bi-whatsapp me-1"></i>Kirim QRIS &amp; Nota ke WhatsApp';
+                if (res.success) {
+                    alert('Berhasil dikirim ke WhatsApp pelanggan!');
+                } else {
+                    alert('Gagal kirim WA: ' + (res.message || 'Unknown error'));
+                }
+            });
+        });
+    }
 })();
 </script>
 @endpush

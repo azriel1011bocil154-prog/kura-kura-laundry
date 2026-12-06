@@ -139,3 +139,7 @@ Route::middleware('auth')->group(function () {
 // ==========================================================
 Route::post('/qris/callback', [PembayaranController::class, 'callbackQris'])
     ->name('qris.callback');
+
+// Manual QRIS confirmation (for delayed webhook cases)
+Route::post('/transaksi/{transaksi}/qris/manual-confirm', [TransaksiController::class, 'manualConfirmQris'])
+    ->name('transaksi.qris.manual-confirm');

@@ -180,10 +180,50 @@ class TransaksiController extends Controller
         $transaksi->load(['pelanggan', 'user', 'detailTransaksi.layanan', 'pembayaran.user', 'qrisTransaksi']);
 
         $sisa = round((float) $transaksi->sisa_tagihan_aktual, 2);
-        $qrisAktif = $transaksi->qrisTransaksi->first(function (QrisTransaksi $qris) {
-            return $qris->status === QrisTransaksi::STATUS_PENDING
-                && ($qris->expires_at === null || $qris->expires_at->isFuture());
-        });
+
+        // Primary: nominal dari query parameter jumlah_bayar (dari form pembayaran)
+        $requestedAmount = $request->query('jumlah_bayar');
+        $hasJumlahBayar = $request->has('jumlah_bayar');
+
+        $nominalQris = $sisa; // default: sisa tagihan
+        $qrisAktif = null;
+        $qrisPayload = null;
+        $qrisUrl = null;
+        $isDemoQris = false;
+
+        // Jika ada nominal spesifik yang diminta (dari form pembayaran/QRIS)
+        if ($hasJumlahBayar && is_numeric($requestedAmount)) {
+            $requestedAmount = round((float) $requestedAmount, 2);
+            if ($requestedAmount > 0 && $requestedAmount <= $sisa + 0.01) {
+                $nominalQris = $requestedAmount;
+
+                // Cari QRIS yang cocok dengan nominal ini (prioritaskan yang pending/not expired)
+                $qrisAktif = $transaksi->qrisTransaksi
+                    ->where('amount', $nominalQris)
+                    ->where(function ($q) {
+                        $q->where('status', QrisTransaksi::STATUS_PENDING)
+                          ->where(function ($q2) {
+                              $q2->whereNull('expires_at')
+                                 ->orWhere('expires_at', '>', now());
+                          })
+                          ->orWhere('status', QrisTransaksi::STATUS_PAID);
+                    })
+                    ->latest('id_qris')
+                    ->first();
+            }
+        }
+
+        // Jika tidak ada query param atau nominal tidak valid, coba cari QRIS aktif apa pun
+        if (! $qrisAktif) {
+            $qrisAktif = $transaksi->qrisTransaksi
+                ->where('status', QrisTransaksi::STATUS_PENDING)
+                ->where(function ($q) {
+                    $q->whereNull('expires_at')
+                      ->orWhere('expires_at', '>', now());
+                })
+                ->latest('id_qris')
+                ->first();
+        }
 
         if ($qrisAktif) {
             $nominalQris = (float) $qrisAktif->amount;
@@ -191,15 +231,6 @@ class TransaksiController extends Controller
             $qrisUrl = $qrisAktif->qr_url;
             $isDemoQris = false;
         } else {
-            $requestedAmount = $request->query('jumlah_bayar');
-            $nominalQris = $sisa;
-            if (! $transaksi->isDp() && is_numeric($requestedAmount)) {
-                $requestedAmount = round((float) $requestedAmount, 2);
-                if ($requestedAmount > 0 && $requestedAmount <= $sisa) {
-                    $nominalQris = $requestedAmount;
-                }
-            }
-
             $isDemoQris = ! filled(config('services.midtrans.server_key'));
             $qrisPayload = $isDemoQris
                 ? 'KURA KURA LAUNDRY | QR DEMO | Nominal Rp ' . number_format($nominalQris, 0, ',', '.') . ' | BUKAN QRIS PEMBAYARAN'
@@ -208,12 +239,12 @@ class TransaksiController extends Controller
         }
 
         return view('transaksi.print', [
-            'transaksi'   => $transaksi,
-            'nominalQris' => $nominalQris,
-            'qrisPayload' => $qrisPayload,
-            'qrisUrl'     => $qrisUrl,
-            'isDemoQris'  => $isDemoQris,
-            'hasJumlahBayar' => $request->has('jumlah_bayar'),
+            'transaksi'      => $transaksi,
+            'nominalQris'    => $nominalQris,
+            'qrisPayload'    => $qrisPayload,
+            'qrisUrl'        => $qrisUrl,
+            'isDemoQris'     => $isDemoQris,
+            'hasJumlahBayar' => $hasJumlahBayar,
         ]);
     }
 
@@ -489,5 +520,80 @@ class TransaksiController extends Controller
         $lines[] = "_Kura Kura Laundry - Subang_";
 
         return implode("\n", $lines);
+    }
+
+    /**
+     * manualConfirmQris: Konfirmasi manual pembayaran QRIS (untuk kasus webhook tertunda).
+     */
+    public function manualConfirmQris(Request $request, Transaksi $transaksi): JsonResponse
+    {
+        $request->validate([
+            'order_id' => 'required|string',
+        ]);
+
+        $qris = $transaksi->qrisTransaksi()->where('order_id', $request->order_id)->first();
+
+        if (! $qris) {
+            return response()->json(['success' => false, 'message' => 'QRIS tidak ditemukan.'], 404);
+        }
+
+        if ($qris->status === QrisTransaksi::STATUS_PAID) {
+            return response()->json(['success' => true, 'message' => 'QRIS sudah terkonfirmasi dibayar.']);
+        }
+
+        // Cek status ke Midtrans sebagai validasi tambahan
+        $midtransService = app(MidtransQrisService::class);
+        $checked = $midtransService->checkStatus($qris);
+
+        // Jika Midtrans bilang sudah dibayar, gunakan status tersebut
+        if ($checked->status === QrisTransaksi::STATUS_PAID) {
+            $this->processQrisPayment($transaksi, $checked);
+            return response()->json(['success' => true, 'message' => 'Pembayaran QRIS terdeteksi via Midtrans dan berhasil dicatat.']);
+        }
+
+        // Jika belum dibayar tapi user yakin (konfirmasi manual), catat sebagai paid
+        // Ini untuk kasus edge: pembayaran masuk tapi webhook gagal/tertunda
+        DB::transaction(function () use ($transaksi, $qris) {
+            $this->processQrisPayment($transaksi, $qris);
+        });
+
+        return response()->json(['success' => true, 'message' => 'Pembayaran QRIS dikonfirmasi manual dan berhasil dicatat.']);
+    }
+
+    /**
+     * Process QRIS payment: create Pembayaran record and sync transaksi
+     */
+    private function processQrisPayment(Transaksi $transaksi, QrisTransaksi $qris): void
+    {
+        $qris->status = QrisTransaksi::STATUS_PAID;
+        $qris->paid_at = now();
+        $qris->save();
+
+        // Create Pembayaran record
+        $pembayaran = Pembayaran::create([
+            'id_transaksi'      => $transaksi->id_transaksi,
+            'jumlah_bayar'      => $qris->amount,
+            'metode_pembayaran' => 'QRIS',
+            'keterangan'        => 'Pembayaran QRIS (Order ID: ' . $qris->order_id . ')',
+            'kode_pembayaran'   => 'QRIS-' . $qris->order_id,
+            'tanggal_bayar'     => $qris->paid_at,
+            'id_user'           => $qris->id_user,
+        ]);
+
+        // Sync transaksi totals
+        $transaksi->loadMissing('pembayaran');
+        $totalBayar = $transaksi->pembayaran->sum('jumlah_bayar');
+        $transaksi->total_bayar = $totalBayar;
+
+        // Update status_pembayaran
+        if ($totalBayar >= $transaksi->total_harga) {
+            $transaksi->status_pembayaran = Transaksi::STATUS_LUNAS;
+        } elseif ($totalBayar > 0) {
+            $transaksi->status_pembayaran = Transaksi::STATUS_DP;
+        } else {
+            $transaksi->status_pembayaran = Transaksi::STATUS_BELUM_BAYAR;
+        }
+
+        $transaksi->save();
     }
 }

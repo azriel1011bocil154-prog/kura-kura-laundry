@@ -251,9 +251,9 @@
                         </div>
                     @endif
 
-                    <form action="{{ route('pembayaran.store', $transaksi->id_transaksi) }}" method="POST" id="formCatatBayar">
+                    <form action="{{ route('pembayaran.store', $transaksi->id_transaksi) }}" method="POST" id="formCatatBayar" class="{{ $qrisTerakhir?->status === 'pending' ? 'd-none' : '' }}">
                         @csrf
-                        @if(!$isDp && !session()->has('qris_amount'))
+                        @if(!$isDp && !session()->has('qris_amount') && !$qrisTerakhir)
                             <div class="mb-3" id="paymentTypeChoice">
                                 <label class="form-label small fw-semibold">Pilih Jenis Pembayaran</label>
                                 <div class="btn-group w-100" role="group">
@@ -330,7 +330,7 @@
                                     <hr class="my-2">
                                     <div class="alert alert-warning small py-2 mb-2">
                                         <i class="bi bi-exclamation-triangle me-1"></i>
-                                        Pembayaran QRIS terdeteksi tapi belum tercatat otomatis (webhook tertunda).
+                                        Status QRIS masih perlu dicek ke Midtrans. Tombol ini hanya rekonsiliasi; pembayaran tidak dicatat jika Midtrans belum menyatakan berhasil.
                                     </div>
                                     <button type="button" id="btnKonfirmasiQrisMasuk" class="btn btn-warning w-100">
                                         <i class="bi bi-check-circle me-1"></i>Konfirmasi Pembayaran QRIS Masuk (Manual)
@@ -434,12 +434,9 @@ document.addEventListener('DOMContentLoaded', function () {
     }
 
     let paymentTypeLocked = false;
-    selectMetode.addEventListener('change', function () {
-        syncMetodeBayar();
-        if (this.value === 'QRIS' && !typeChoice && !paymentTypeLocked && initialQrisAmount === null && !qrisGenerated) {
-            generateQris(parseFloat(inputNominal.value));
-        }
-    });
+    // Bayar Nanti harus lewat tombol OK; cegah submit QRIS/tunai sebelum tipe dikonfirmasi.
+    if (typeChoice) submitBayar.disabled = true;
+    selectMetode.addEventListener('change', syncMetodeBayar);
     syncMetodeBayar();
 
     if (confirmTypeButton) {
@@ -489,24 +486,6 @@ document.addEventListener('DOMContentLoaded', function () {
         }
         updatePrintNominal();
     }));
-
-    // DP Bebas: kunci nominal setelah user input (on blur)
-    inputNominal.addEventListener('blur', function () {
-        const isDpMode = document.querySelector('input[name="mode_bayar_ui"]:checked')?.value === 'dp';
-        if (isDpMode && this.value && !dpLocked) {
-            this.readOnly = true;
-            dpLocked = true;
-            this.style.backgroundColor = '#f8f9fa';
-        }
-    });
-
-    // Reset lock saat ganti mode atau focus ulang (untuk koreksi)
-    inputNominal.addEventListener('focus', function () {
-        const isDpMode = document.querySelector('input[name="mode_bayar_ui"]:checked')?.value === 'dp';
-        if (isDpMode && dpLocked) {
-            // Biarkan readOnly, tapi bisa dikoreksi kalo perlu
-        }
-    });
 
     inputNominal.addEventListener('input', updatePrintNominal);
 });
@@ -728,7 +707,7 @@ document.addEventListener('DOMContentLoaded', function () {
     }
 
     // Pulihkan QRIS aktif saat halaman dibuka kembali agar polling/WA tetap dapat dipakai.
-    if (existingQris && existingQris.status !== 'paid') {
+    if (existingQris) {
         currentOrderId = existingQris.order_id;
         qrisGenerated = true;
         qrCodeContainer.innerHTML = '';
@@ -740,11 +719,16 @@ document.addEventListener('DOMContentLoaded', function () {
         elAmount.textContent = formatRupiah(existingQris.amount);
         elExpires.textContent = existingQris.expires_at ? new Date(existingQris.expires_at).toLocaleString('id-ID') : '-';
         areaQris.classList.remove('d-none');
-        whatsappBtnDiv.classList.remove('d-none');
         setBadge(existingQris.status);
-        updateCountdown(existingQris.expires_at);
-        pollingTimer = setInterval(pollStatus, 4000);
-        pollStatus();
+        if (existingQris.status === 'paid') {
+            noteQris.textContent = 'Pembayaran QRIS sudah terkonfirmasi.';
+            whatsappBtnDiv.classList.remove('d-none');
+        } else {
+            whatsappBtnDiv.classList.remove('d-none');
+            updateCountdown(existingQris.expires_at);
+            pollingTimer = setInterval(pollStatus, 4000);
+            pollStatus();
+        }
     }
 
     // Auto-generate QRIS saat pilih metode QRIS
@@ -755,7 +739,8 @@ document.addEventListener('DOMContentLoaded', function () {
         const inputNominal = document.getElementById('inputJumlahBayar');
         inputNominal.value = nominalAwal;
         inputNominal.readOnly = true;
-        if (typeChoice) typeChoice.classList.add('d-none');
+        const paymentTypeChoice = document.getElementById('paymentTypeChoice');
+        if (paymentTypeChoice) paymentTypeChoice.classList.add('d-none');
         selectMetode.value = 'QRIS';
         areaQris.classList.remove('d-none');
         generateQris(nominalAwal);

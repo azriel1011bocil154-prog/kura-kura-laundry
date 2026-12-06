@@ -118,6 +118,8 @@ Route::middleware('auth')->group(function () {
         // Kirim QRIS & Nota ke WhatsApp via Fonnte
         Route::post('/transaksi/{transaksi}/whatsapp', [TransaksiController::class, 'sendWhatsApp'])
             ->name('transaksi.whatsapp');
+        Route::post('/transaksi/{transaksi}/qris/manual-confirm', [TransaksiController::class, 'manualConfirmQris'])
+            ->name('transaksi.qris.manual-confirm');
 
         // Modul Stok & Pembelian Bahan
         Route::get('/stok', [BahanController::class, 'index'])->name('stok.index');
@@ -139,7 +141,3 @@ Route::middleware('auth')->group(function () {
 // ==========================================================
 Route::post('/qris/callback', [PembayaranController::class, 'callbackQris'])
     ->name('qris.callback');
-
-// Manual QRIS confirmation (for delayed webhook cases)
-Route::post('/transaksi/{transaksi}/qris/manual-confirm', [TransaksiController::class, 'manualConfirmQris'])
-    ->name('transaksi.qris.manual-confirm');

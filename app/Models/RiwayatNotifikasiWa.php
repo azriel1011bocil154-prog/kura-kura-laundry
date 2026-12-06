@@ -24,6 +24,7 @@ class RiwayatNotifikasiWa extends Model
         DetailTransaksi::STATUS_DISETRIKA,
         DetailTransaksi::STATUS_DIKEMAS,
         DetailTransaksi::STATUS_SIAP_DIAMBIL,
+        DetailTransaksi::STATUS_SUDAH_DIAMBIL,
     ];
 
     protected $table = 'riwayat_notifikasi_wa';

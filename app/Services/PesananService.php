@@ -269,7 +269,8 @@ class PesananService
                 $this->fonnteService->kirimNotifikasiPerubahanStatus($transaksi, $detail, $statusBaru);
             }
         } catch (Throwable $e) {
-            // Isolasi error API
+            // Perubahan status tetap tersimpan, tetapi kegagalan notifikasi harus terlihat di log.
+            report($e);
         }
     }
 }

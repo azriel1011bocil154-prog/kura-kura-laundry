@@ -338,7 +338,7 @@ class QrisGatewayTest extends TestCase
         $qris = $this->buatQris($transaksi, $user, 'MANUAL', 30000);
         Http::fake(['api.sandbox.midtrans.com/v2/*/status' => Http::response([
             'order_id' => $qris->order_id,
-            'transaction_status' => 'pending',
+            'transaction_status' => 'settlement',
             'gross_amount' => '30000',
         ], 200)]);
 
@@ -354,6 +354,25 @@ class QrisGatewayTest extends TestCase
         $this->actingAs($user)->withoutMiddleware(VerifyCsrfToken::class)
             ->postJson(route('transaksi.qris.manual-confirm', $transaksi->id_transaksi), ['order_id' => $qris->order_id, 'confirmed' => true])->assertOk();
         $this->assertDatabaseCount('pembayaran', 1);
+    }
+
+    public function test_manual_confirm_menolak_pending_tanpa_mencatat_pembayaran(): void
+    {
+        $user = $this->createUser();
+        $transaksi = $this->createTransaksiBelumBayar($user);
+        $qris = $this->buatQris($transaksi, $user, 'MANUAL-PENDING', 30000);
+        Http::fake(['api.sandbox.midtrans.com/v2/*/status' => Http::response([
+            'order_id' => $qris->order_id,
+            'transaction_status' => 'pending',
+            'gross_amount' => '30000',
+        ], 200)]);
+
+        $response = $this->actingAs($user)->withoutMiddleware(VerifyCsrfToken::class)
+            ->postJson(route('transaksi.qris.manual-confirm', $transaksi->id_transaksi), ['order_id' => $qris->order_id, 'confirmed' => true]);
+
+        $response->assertStatus(409)->assertJson(['success' => false]);
+        $this->assertDatabaseCount('pembayaran', 0);
+        $this->assertDatabaseHas('qris_transaksi', ['order_id' => $qris->order_id, 'status' => QrisTransaksi::STATUS_PENDING]);
     }
 
     public function test_manual_confirm_menolak_order_id_qris_milik_transaksi_lain(): void
@@ -569,9 +588,25 @@ class QrisGatewayTest extends TestCase
 
         $response->assertOk()
             ->assertSee('id="btnKonfirmasiTipeBayar"', false)
-            ->assertSee("if (this.value === 'QRIS' && !typeChoice && !paymentTypeLocked && initialQrisAmount === null && !qrisGenerated)", false)
+            ->assertSee("selectMetode.addEventListener('change', syncMetodeBayar)", false)
             ->assertDontSee("if (this.value === 'QRIS' && !qrisGenerated)", false);
         $this->assertSame(1, substr_count($response->getContent(), "selectMetode.addEventListener('change'"));
+        $this->assertSame(1, substr_count($response->getContent(), 'generateQris(nominalAwal);'));
+    }
+
+    public function test_redirect_qris_dp_awal_menyembunyikan_pilihan_dan_menggunakan_dom_lookup_aman(): void
+    {
+        $user = $this->createUser();
+        $transaksi = $this->createTransaksiBelumBayar($user);
+
+        $response = $this->actingAs($user)->withSession(['qris_amount' => 10000])
+            ->get(route('transaksi.show', $transaksi->id_transaksi));
+
+        $response->assertOk()
+            ->assertDontSee('id="paymentTypeChoice"', false)
+            ->assertSee('inputNominal.value = nominalAwal;', false)
+            ->assertSee("document.getElementById('paymentTypeChoice')", false)
+            ->assertSee('generateQris(nominalAwal);', false);
     }
 
     public function test_halaman_pembayaran_memakai_satu_pilihan_metode_dan_satu_nominal(): void

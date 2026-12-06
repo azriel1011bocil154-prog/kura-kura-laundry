@@ -537,48 +537,18 @@ class TransaksiController extends Controller
             return response()->json(['success' => false, 'message' => 'QRIS tidak ditemukan untuk nota ini.'], 404);
         }
 
-        // Selalu cek status Midtrans terlebih dahulu; settlement diproses melalui service idempoten.
+        // Tombol ini meminta rekonsiliasi, bukan override. Catat pembayaran hanya setelah Midtrans
+        // mengembalikan settlement/capture sah; status pending tidak boleh ditandai lunas manual.
         $checked = app(MidtransQrisService::class)->checkStatus($qris);
-        if ($checked->status === QrisTransaksi::STATUS_PAID) {
-            return response()->json(['success' => true, 'message' => 'Pembayaran sudah terverifikasi Midtrans dan tercatat.']);
+        if ($checked->status !== QrisTransaksi::STATUS_PAID) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Midtrans belum mengonfirmasi pembayaran (status: ' . $checked->status . '). Belum ada pembayaran yang dicatat. Periksa mutasi/portal Midtrans dan coba lagi.',
+            ], 409);
         }
 
-        try {
-            $message = DB::transaction(function () use ($transaksi, $qris, $request) {
-                $lockedQris = QrisTransaksi::whereKey($qris->getKey())->lockForUpdate()->firstOrFail();
-                if ($lockedQris->status === QrisTransaksi::STATUS_PAID) {
-                    return 'Pembayaran QRIS sudah tercatat sebelumnya.';
-                }
-                if (! in_array($lockedQris->status, [QrisTransaksi::STATUS_PENDING, QrisTransaksi::STATUS_REVIEW], true)) {
-                    throw ValidationException::withMessages(['order_id' => 'QRIS sudah kedaluwarsa atau gagal. Buat QRIS baru sebelum konfirmasi.']);
-                }
-                if ($lockedQris->id_pembayaran) {
-                    return 'Pembayaran QRIS sudah tercatat sebelumnya.';
-                }
+        return response()->json(['success' => true, 'message' => 'Pembayaran sudah terverifikasi Midtrans dan tercatat.']);
 
-                $pembayaran = app(\App\Services\PembayaranService::class)->catatPembayaran(
-                    $transaksi,
-                    [
-                        'jumlah_bayar' => (float) $lockedQris->amount,
-                        'metode_pembayaran' => Pembayaran::METODE_QRIS,
-                        'tanggal_bayar' => now()->toDateTimeString(),
-                        'keterangan' => 'Konfirmasi manual QRIS (Order ID: ' . $lockedQris->order_id . ')',
-                    ],
-                    (int) $request->user()->id
-                );
-
-                $lockedQris->status = QrisTransaksi::STATUS_PAID;
-                $lockedQris->paid_at = now();
-                $lockedQris->id_pembayaran = $pembayaran->id_pembayaran;
-                $lockedQris->save();
-
-                return 'Pembayaran QRIS dikonfirmasi manual dan berhasil dicatat.';
-            });
-        } catch (ValidationException $e) {
-            return response()->json(['success' => false, 'message' => $e->getMessage()], 422);
-        }
-
-        return response()->json(['success' => true, 'message' => $message]);
     }
 
     /**

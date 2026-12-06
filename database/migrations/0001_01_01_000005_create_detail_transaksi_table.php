@@ -11,16 +11,8 @@ return new class extends Migration
         Schema::create('detail_transaksi', function (Blueprint $table) {
             $table->id('id_detail');
 
-            $table->foreignId('id_transaksi')
-                ->constrained('transaksi', 'id_transaksi')
-                ->cascadeOnUpdate()
-                ->cascadeOnDelete();
-
-            $table->foreignId('id_layanan')
-                ->nullable()
-                ->constrained('layanan', 'id_layanan')
-                ->cascadeOnUpdate()
-                ->nullOnDelete();
+            $table->unsignedBigInteger('id_transaksi');
+            $table->unsignedBigInteger('id_layanan')->nullable();
 
             $table->string('nama_layanan_snapshot', 150)->nullable();
             $table->string('kategori_harga_snapshot', 100)->nullable();

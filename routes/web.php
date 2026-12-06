@@ -110,7 +110,7 @@ Route::middleware('auth')->group(function () {
 
         // --- QRIS Dinamis via Midtrans ---
         Route::post('/transaksi/{transaksi}/qris', [TransaksiController::class, 'generateQris'])
-            ->middleware('throttle:10,1')
+            ->middleware('throttle:60,1')
             ->name('transaksi.qris.generate');
         Route::get('/transaksi/{transaksi}/qris/status', [TransaksiController::class, 'statusQris'])
             ->middleware('throttle:120,1')

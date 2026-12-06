@@ -280,8 +280,9 @@
                             <div class="col-6">
                                 <label class="form-label small fw-semibold">Metode <span class="text-danger">*</span></label>
                                 <select name="metode_pembayaran" id="selectMetodeBayar" class="form-select" required>
-                                    <option value="Tunai" selected>Tunai</option>
-                                    <option value="QRIS">{{ filled(config('services.midtrans.server_key')) ? 'QRIS' : 'QR Dinamis' }}</option>
+                                    <option value="Tunai" selected>Tunai (Manual)</option>
+                                    <option value="Transfer">Transfer (Manual)</option>
+                                    <option value="QRIS">{{ filled(config('services.midtrans.server_key')) ? 'QRIS (Otomatis)' : 'QR Demo' }}</option>
                                 </select>
                             </div>
                         </div>
@@ -407,11 +408,13 @@ document.addEventListener('DOMContentLoaded', function () {
     syncMetodeBayar();
 
     formBayar.addEventListener('submit', function (event) {
-        if (selectMetode.value !== 'QRIS') return;
-        event.preventDefault();
-        updatePrintNominal();
-        inputQris.value = inputNominal.value;
-        formQris.requestSubmit();
+        if (selectMetode.value === 'QRIS') {
+            event.preventDefault();
+            updatePrintNominal();
+            inputQris.value = inputNominal.value;
+            formQris.requestSubmit();
+        }
+        // Tunai/Transfer: biarkan form submit normal
     });
 
     radiosMode.forEach(radio => radio.addEventListener('change', function () {

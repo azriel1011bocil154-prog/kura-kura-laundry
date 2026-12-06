@@ -396,6 +396,12 @@ class MidtransQrisService
                 'jumlah_bayar'  => (float) $pembayaran->jumlah_bayar,
             ]);
 
+            try {
+                app(FonnteService::class)->kirimNotifikasiPembayaran($pembayaran);
+            } catch (\Throwable $e) {
+                report($e);
+            }
+
             return;
         }
 

@@ -1248,4 +1248,51 @@ class QrisGatewayTest extends TestCase
         $this->get(route('transaksi.public-nota', ['transaksi' => $transaksi->id_transaksi, 'jumlah_bayar' => 30000]))
             ->assertStatus(403);
     }
+
+    public function test_pesan_wa_status_sudah_diambil_tidak_memuat_estimasi_dan_pesan_proses(): void
+    {
+        $user = $this->createUser();
+        $transaksi = $this->createTransaksiBelumBayar($user);
+        $pesan = app(\App\Services\FonnteService::class)->susunPesanStatus(
+            $transaksi,
+            null,
+            \App\Models\DetailTransaksi::STATUS_SUDAH_DIAMBIL
+        );
+
+        $this->assertStringContainsString('SUDAH DIAMBIL', $pesan);
+        $this->assertStringNotContainsString('Estimasi Selesai', $pesan);
+        $this->assertStringNotContainsString('sedang kami proses', $pesan);
+    }
+
+    public function test_konfirmasi_pembayaran_qris_otomatis_dan_manual_mengirim_wa_satu_kali(): void
+    {
+        config(['services.fonnte.token' => 'test-token', 'services.fonnte.url' => 'https://api.fonnte.com/send', 'services.fonnte.sandbox_mode' => false]);
+        Http::fake(['api.fonnte.com/send' => Http::response(['status' => true], 200)]);
+
+        $user = $this->createUser();
+        $transaksi = $this->createTransaksiBelumBayar($user);
+        $qris = $this->buatQris($transaksi, $user, 'WA-AUTO', 30000);
+
+        $this->actingAs($user)
+            ->withoutMiddleware(VerifyCsrfToken::class)
+            ->postJson(route('transaksi.qris.manual-confirm', $transaksi->id_transaksi), [
+                'order_id' => $qris->order_id,
+                'confirmed' => true,
+            ])
+            ->assertOk();
+
+        // Klik ulang tidak boleh mengirim WA dobel
+        $this->actingAs($user)
+            ->withoutMiddleware(VerifyCsrfToken::class)
+            ->postJson(route('transaksi.qris.manual-confirm', $transaksi->id_transaksi), [
+                'order_id' => $qris->order_id,
+                'confirmed' => true,
+            ])
+            ->assertOk();
+
+        Http::assertSentCount(1);
+        Http::assertSent(fn ($request) => $request->url() === 'https://api.fonnte.com/send'
+            && str_contains($request['message'], 'Pembayaran Anda di *Kura Kura Laundry* telah kami terima')
+            && str_contains($request['message'], 'Rp 30.000'));
+    }
 }

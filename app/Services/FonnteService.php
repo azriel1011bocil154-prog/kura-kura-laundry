@@ -3,10 +3,12 @@
 namespace App\Services;
 
 use App\Models\DetailTransaksi;
+use App\Models\Pembayaran;
 use App\Models\RiwayatNotifikasiWa;
 use App\Models\Transaksi;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\URL;
 use Throwable;
 
 /**
@@ -143,6 +145,7 @@ class FonnteService
             DetailTransaksi::STATUS_DISETRIKA => 'Cucian Anda saat ini sedang dalam tahap *penyetrikaan* agar rapi dan wangi.',
             DetailTransaksi::STATUS_DIKEMAS => 'Cucian Anda telah selesai dirapikan dan saat ini sedang *dikemas (packing)*.',
             DetailTransaksi::STATUS_SIAP_DIAMBIL => 'Kabar gembira! Pesanan laundry Anda *sudah selesai dan SIAP DIAMBIL*. Silakan datang ke outlet dengan membawa atau menunjukkan nomor nota Anda.',
+            DetailTransaksi::STATUS_SUDAH_DIAMBIL => 'Pesanan laundry Anda *telah selesai dan SUDAH DIAMBIL*. Terima kasih telah mempercayakan cucian Anda kepada kami, ditunggu kedatangan Anda kembali!',
             default => 'Pesanan laundry Anda sedang kami proses.',
         };
 
@@ -154,20 +157,84 @@ class FonnteService
             ? "{$namaLayanan} — {$kuantitas}"
             : $namaLayanan;
 
-        return implode("
-", [
+        $lines = [
             "Halo Kak *{$namaPelanggan}*,",
             "",
             "Berikut informasi perkembangan pesanan Anda di *Kura Kura Laundry*:",
             "• Nomor Nota : *{$noNota}*",
             "• Layanan : {$barisLayanan}",
             "• Status Terbaru : *{$statusTerbaru}*",
-            "• Estimasi Selesai : {$estimasiText}",
-            "",
-            "{$infoPerkembangan}",
-            "",
-            "Terima kasih telah mempercayakan cucian Anda kepada *Kura Kura Laundry*."
+        ];
+
+        if ($statusTerbaru !== DetailTransaksi::STATUS_SUDAH_DIAMBIL) {
+            $lines[] = "• Estimasi Selesai : {$estimasiText}";
+        }
+
+        $lines[] = "";
+        $lines[] = "{$infoPerkembangan}";
+        $lines[] = "";
+        $lines[] = "Terima kasih telah mempercayakan cucian Anda kepada *Kura Kura Laundry*.";
+
+        return implode("\n", $lines);
+    }
+
+    /**
+     * Mengirim notifikasi WhatsApp otomatis saat pembayaran (QRIS / konfirmasi kasir) berhasil dicatat.
+     */
+    public function kirimNotifikasiPembayaran(Pembayaran $pembayaran): ?RiwayatNotifikasiWa
+    {
+        if (!Schema::hasTable('riwayat_notifikasi_wa')) {
+            return null;
+        }
+
+        $pembayaran->loadMissing(['transaksi.pelanggan', 'transaksi.pembayaran']);
+        $transaksi = $pembayaran->transaksi;
+        if (!$transaksi) {
+            return null;
+        }
+
+        $trigger = substr('Bayar ' . $pembayaran->kode_pembayaran, 0, 30);
+        $sudahAda = RiwayatNotifikasiWa::where('id_transaksi', $transaksi->id_transaksi)
+            ->where('status_trigger', $trigger)
+            ->first();
+
+        if ($sudahAda) {
+            return $sudahAda;
+        }
+
+        $namaPelanggan = $transaksi->pelanggan->nama ?? 'Pelanggan Yth';
+        $nomorTujuan = (string) ($transaksi->pelanggan->no_telepon ?? '');
+        $notaUrl = URL::signedRoute('transaksi.public-nota', [
+            'transaksi' => $transaksi->id_transaksi,
         ]);
+
+        $isiPesan = implode("\n", [
+            "Halo Kak *{$namaPelanggan}*,",
+            "",
+            "Pembayaran Anda di *Kura Kura Laundry* telah kami terima:",
+            "• Nomor Nota : *{$transaksi->no_nota}*",
+            "• Kode Bayar : {$pembayaran->kode_pembayaran}",
+            "• Nominal Dibayar : *Rp " . number_format((float) $pembayaran->jumlah_bayar, 0, ',', '.') . "* ({$pembayaran->metode_pembayaran})",
+            "• Total Tagihan : Rp " . number_format((float) $transaksi->total_harga, 0, ',', '.'),
+            "• Sudah Dibayar : Rp " . number_format((float) $transaksi->total_dibayar, 0, ',', '.'),
+            "• Sisa Tagihan : Rp " . number_format((float) $transaksi->sisa_tagihan_aktual, 0, ',', '.'),
+            "• Status Pembayaran : *" . strtoupper($transaksi->status_pembayaran_label) . "*",
+            "• Nota Digital : {$notaUrl}",
+            "",
+            "Terima kasih telah menggunakan *Kura Kura Laundry* 🙏",
+        ]);
+
+        $notifikasi = RiwayatNotifikasiWa::create([
+            'id_transaksi'      => $transaksi->id_transaksi,
+            'id_detail'         => null,
+            'status_trigger'    => $trigger,
+            'nomor_tujuan'      => $nomorTujuan,
+            'isi_pesan'         => $isiPesan,
+            'status_pengiriman' => RiwayatNotifikasiWa::STATUS_GAGAL,
+            'percobaan_kirim'   => 0,
+        ]);
+
+        return $this->eksekusiKirimKeFonnte($notifikasi, false);
     }
 
     /**

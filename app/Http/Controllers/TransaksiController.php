@@ -603,6 +603,14 @@ class TransaksiController extends Controller
             ], 409);
         }
 
+        if ($pembayaran) {
+            try {
+                app(\App\Services\FonnteService::class)->kirimNotifikasiPembayaran($pembayaran);
+            } catch (\Throwable $e) {
+                report($e);
+            }
+        }
+
         return response()->json([
             'success' => true,
             'message' => 'Pembayaran QRIS ditandai selesai dan tercatat pada riwayat nota.',

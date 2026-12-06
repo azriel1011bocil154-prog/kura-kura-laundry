@@ -188,7 +188,14 @@
             <span class="badge bg-{{ $transaksi->status_pembayaran_badge_color }}">{{ strtoupper($transaksi->status_pembayaran) }}</span>
         </div>
 
-        @if($hasJumlahBayar || $qrisAktif)
+        @php
+            $statusNotaCetak = $transaksi->status_pembayaran_label;
+        @endphp
+        @if($statusNotaCetak === \App\Models\Transaksi::BAYAR_LUNAS)
+            <div class="text-center mt-3 p-2 rounded bg-success-subtle text-success small fw-semibold">
+                <i class="bi bi-patch-check-fill me-1"></i>LUNAS — Terima kasih atas kepercayaan Anda!
+            </div>
+        @elseif($hasJumlahBayar || $qrisAktif)
             <div class="qris-box">
                 @if($isDemoQris)
                     <div class="fw-bold small text-warning-emphasis">
@@ -217,8 +224,14 @@
                 </div>
             </div>
         @else
-            <div class="text-center mt-3 p-2 rounded bg-success-subtle text-success small fw-semibold">
-                <i class="bi bi-patch-check-fill me-1"></i>LUNAS — Terima kasih atas kepercayaan Anda!
+            <div class="qris-box">
+                @if($transaksi->isDp())
+                    <div class="fw-bold small text-warning-emphasis">DP TERCATAT — BELUM LUNAS</div>
+                    <div class="small text-muted">Sisa tagihan Rp {{ number_format($sisaAktual, 0, ',', '.') }} harus dilunasi sebelum cucian diambil.</div>
+                @else
+                    <div class="fw-bold small text-danger">BELUM BAYAR</div>
+                    <div class="small text-muted">Tagihan Rp {{ number_format($sisaAktual, 0, ',', '.') }} belum dibayar. Harap melunasi sebelum pengambilan.</div>
+                @endif
             </div>
         @endif
 

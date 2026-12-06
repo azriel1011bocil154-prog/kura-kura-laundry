@@ -107,6 +107,9 @@
                         <td class="ps-3 text-muted small">{{ $layananList->firstItem() + $index }}</td>
                         <td>
                             <div class="fw-semibold text-dark">{{ $item->nama_layanan }}</div>
+                            @if($item->max_menerima !== null)
+                                <div class="small text-muted">Kapasitas: {{ $item->jumlah_aktif }}/{{ $item->max_menerima }} {{ $item->satuan }} aktif</div>
+                            @endif
                             <span class="badge bg-purple-soft text-purple">{{ $item->kategori_harga }}</span>
                         </td>
                         <td>

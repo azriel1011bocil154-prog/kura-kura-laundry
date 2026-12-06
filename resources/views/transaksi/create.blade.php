@@ -134,6 +134,7 @@
                 </div>
 
                 <div class="card-footer bg-white py-3 border-top">
+                    <div class="alert alert-danger small d-none" id="capacityNotice" role="alert"></div>
                     <div class="row align-items-center g-2">
                         <div class="col-md-6">
                             <div class="small text-muted" id="ringkasanJadwalMulti">
@@ -222,8 +223,10 @@
                             data-satuan="{{ $lyn->satuan }}"
                             data-decimal="{{ $lyn->allowsDecimalQuantity() ? '1' : '0' }}"
                             data-estimasi-jam="{{ (int) ($lyn->estimasi_jam ?? 48) }}"
-                            data-estimasi-label="{{ $lyn->estimasi_label }}">
-                        [{{ $lyn->jenis_layanan }}] {{ $lyn->nama_layanan }} — {{ $lyn->kategori_harga }} ({{ $lyn->harga_formatted }}/{{ $lyn->satuan }})
+                            data-estimasi-label="{{ $lyn->estimasi_label }}"
+                            data-max-menerima="{{ $lyn->max_menerima ?? '' }}"
+                            data-sisa-kapasitas="{{ $lyn->sisa_kapasitas ?? '' }}">
+                        [{{ $lyn->jenis_layanan }}] {{ $lyn->nama_layanan }} — {{ $lyn->kategori_harga }} ({{ $lyn->harga_formatted }}/{{ $lyn->satuan }})@if($lyn->max_menerima !== null) — Tersisa {{ rtrim(rtrim(number_format($lyn->sisa_kapasitas, 2, ',', '.'), '0'), ',') }} {{ $lyn->satuan }} dari {{ $lyn->max_menerima }}@endif
                     </option>
                 @endforeach
             </select>
@@ -311,6 +314,8 @@ document.addEventListener('DOMContentLoaded', function () {
         const harga = parseFloat(opt.dataset.harga || '0');
         const satuan = opt.dataset.satuan || 'Kg';
         const allowsDecimal = opt.dataset.decimal === '1';
+        const maxMenerima = opt.dataset.maxMenerima !== '' ? Number.parseFloat(opt.dataset.maxMenerima) : null;
+        const kapasitasTersisa = opt.dataset.sisaKapasitas !== '' ? Number.parseFloat(opt.dataset.sisaKapasitas) : null;
         const estimasiJam = parseInt(opt.dataset.estimasiJam || '48', 10);
         const estimasiLabel = opt.dataset.estimasiLabel || 'Reguler';
 
@@ -321,7 +326,9 @@ document.addEventListener('DOMContentLoaded', function () {
         if (allowsDecimal) {
             inputJumlah.setAttribute('step', 'any');
             inputJumlah.setAttribute('min', '0.01');
-            infoAturan.textContent = 'Kg: Bisa desimal (cth 2.5)';
+            infoAturan.textContent = maxMenerima === null
+                ? 'Kg: Bisa desimal (cth 2.5)'
+                : `Batas layanan: ${kapasitasTersisa ?? 0} ${satuan} tersedia`;
         } else {
             inputJumlah.setAttribute('step', '1');
             inputJumlah.setAttribute('min', '1');
@@ -329,10 +336,19 @@ document.addEventListener('DOMContentLoaded', function () {
             if (!Number.isInteger(valNow) || valNow < 1) {
                 inputJumlah.value = Math.max(1, Math.round(valNow));
             }
-            infoAturan.textContent = satuan + ': Wajib angka bulat';
+            infoAturan.textContent = maxMenerima === null
+                ? satuan + ': Wajib angka bulat'
+                : `Batas layanan: ${kapasitasTersisa ?? 0} ${satuan} tersedia`;
         }
 
         const qty = Math.max(0, parseFloat(inputJumlah.value || '0'));
+        inputJumlah.setCustomValidity('');
+        if (maxMenerima !== null) {
+            inputJumlah.max = String(Math.max(0, kapasitasTersisa || 0));
+        } else {
+            inputJumlah.removeAttribute('max');
+            infoAturan.classList.remove('text-danger', 'fw-semibold');
+        }
         const subtotal = Math.round(harga * qty);
         labelSubtotal.textContent = formatRupiah(subtotal);
         return subtotal;
@@ -341,11 +357,69 @@ document.addEventListener('DOMContentLoaded', function () {
     function recalculateAll() {
         let total = 0;
         const durasiSet = new Set();
-        container.querySelectorAll('.baris-layanan').forEach(row => {
+        const rows = Array.from(container.querySelectorAll('.baris-layanan'));
+        const perServiceQuantity = new Map();
+        rows.forEach((row) => {
+            const id = row.querySelector('.select-layanan').value;
+            const quantity = Number.parseFloat(row.querySelector('.input-jumlah').value || '0') || 0;
+            if (id) perServiceQuantity.set(id, (perServiceQuantity.get(id) || 0) + quantity);
+        });
+        const overCapacityIds = new Set();
+        rows.forEach((row) => {
+            const select = row.querySelector('.select-layanan');
+            const id = select.value;
+            if (!id) return;
+            const option = select.selectedOptions[0];
+            const cap = option.dataset.maxMenerima !== '' ? Number.parseFloat(option.dataset.maxMenerima) : null;
+            const available = Number.parseFloat(option.dataset.sisaKapasitas || '0');
+            if (cap !== null && !Number.isNaN(cap) && (perServiceQuantity.get(id) || 0) > available + 0.00001) {
+                overCapacityIds.add(id);
+            }
+        });
+        const form = container.closest('form');
+        const submitButton = form?.querySelector('button[type="submit"]');
+        if (submitButton) submitButton.disabled = overCapacityIds.size > 0;
+        const capacityNotice = document.getElementById('capacityNotice');
+        if (capacityNotice) {
+            capacityNotice.classList.toggle('d-none', overCapacityIds.size === 0);
+            capacityNotice.textContent = overCapacityIds.size ? 'Kapasitas layanan terlampaui. Kurangi jumlah atau hapus baris layanan.' : '';
+        }
+        const usedByService = new Map();
+        rows.forEach((row) => {
+            const select = row.querySelector('.select-layanan');
+            const input = row.querySelector('.input-jumlah');
+            const id = select.value;
+            if (!id) return;
+            const option = select.selectedOptions[0];
+            const cap = option.dataset.maxMenerima !== '' ? Number.parseFloat(option.dataset.maxMenerima) : null;
+            if (cap === null || Number.isNaN(cap)) return;
+            const available = Number.parseFloat(option.dataset.sisaKapasitas || '0');
+            const usedByEarlierRows = usedByService.get(id) || 0;
+            const remaining = Math.max(0, available - usedByEarlierRows);
+            input.max = String(remaining);
+            const current = Number.parseFloat(input.value || '0') || 0;
+            if (current > remaining) input.value = remaining > 0 ? String(remaining) : '';
+            const accepted = Number.parseFloat(input.value || '0') || 0;
+            input.setCustomValidity(current > remaining ? `Kapasitas tersisa ${remaining} ${option.dataset.satuan}.` : '');
+            usedByService.set(id, usedByEarlierRows + accepted);
+        });
+
+        rows.forEach(row => {
             total += updateRow(row);
-            const opt = row.querySelector('.select-layanan').selectedOptions[0];
+            const select = row.querySelector('.select-layanan');
+            const opt = select.selectedOptions[0];
             if (opt && opt.value) {
                 durasiSet.add(opt.dataset.estimasiLabel);
+                const cap = opt.dataset.maxMenerima !== '' ? Number.parseFloat(opt.dataset.maxMenerima) : null;
+                if (cap !== null && !Number.isNaN(cap)) {
+                    const input = row.querySelector('.input-jumlah');
+                    const selectedTotal = rows.filter(r => r.querySelector('.select-layanan').value === select.value)
+                        .reduce((sum, r) => sum + (Number.parseFloat(r.querySelector('.input-jumlah').value || '0') || 0), 0);
+                    const available = Number.parseFloat(opt.dataset.sisaKapasitas || '0');
+                    const oversubscribed = selectedTotal > available + 0.00001;
+                    input.setCustomValidity(oversubscribed ? `Total baris layanan ini melebihi kapasitas tersedia ${available} ${opt.dataset.satuan}.` : '');
+                    row.querySelector('.info-aturan-jumlah').classList.toggle('text-danger', oversubscribed);
+                }
             }
         });
 

@@ -65,6 +65,26 @@ class TransaksiService
                 ->lockForUpdate()
                 ->get()
                 ->keyBy('id_layanan');
+            $jumlahDimintaPerLayanan = collect($itemsInput)
+                ->groupBy(fn ($item) => (int) ($item['id_layanan'] ?? 0))
+                ->map(fn ($rows) => round((float) $rows->sum(fn ($row) => (float) ($row['jumlah'] ?? 0)), 2));
+
+            foreach ($jumlahDimintaPerLayanan as $idLayanan => $jumlahDiminta) {
+                $layanan = $layananMap->get((int) $idLayanan);
+                if (!$layanan || $layanan->max_menerima === null) {
+                    continue;
+                }
+                $jumlahAktif = (float) DetailTransaksi::query()
+                    ->where('id_layanan', $idLayanan)
+                    ->whereHas('transaksi', fn ($query) => $query->where('status_pembayaran', '!=', Transaksi::BAYAR_LUNAS))
+                    ->sum('jumlah');
+                if ($jumlahAktif + (float) $jumlahDiminta > (float) $layanan->max_menerima + 0.00001) {
+                    $sisa = max(0, (float) $layanan->max_menerima - $jumlahAktif);
+                    throw ValidationException::withMessages([
+                        'items' => 'Kapasitas layanan "' . $layanan->nama_layanan . '" penuh. Sisa kapasitas: ' . rtrim(rtrim(number_format($sisa, 2, ',', '.'), '0'), ',') . ' ' . $layanan->satuan . '.',
+                    ]);
+                }
+            }
 
             $waktuTransaksi = now();
             $preparedDetails = [];
@@ -82,6 +102,17 @@ class TransaksiService
                     throw ValidationException::withMessages([
                         "items.{$idx}.id_layanan" => 'Layanan pada baris ke-' . ($idx + 1) . ' sudah tidak aktif.',
                     ]);
+                }
+
+                if ($layanan->max_menerima !== null) {
+                    $totalAktif = (float) $layanan->jumlah_aktif;
+                    $jumlahDiminta = (float) ($jumlahDimintaPerLayanan[$idLayanan] ?? $jumlah);
+                    if ($totalAktif + $jumlahDiminta > (float) $layanan->max_menerima + 0.00001) {
+                        $sisa = max(0, (float) $layanan->max_menerima - $totalAktif);
+                        throw ValidationException::withMessages([
+                            "items.{$idx}.id_layanan" => 'Kapasitas layanan "' . $layanan->nama_layanan . '" penuh. Sisa kapasitas: ' . rtrim(rtrim(number_format($sisa, 2, ',', '.'), '0'), ',') . ' ' . $layanan->satuan . '.',
+                        ]);
+                    }
                 }
 
                 if ($jumlah <= 0) {

@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Facades\Schema;
+use App\Models\Transaksi;
 
 class Layanan extends Model
 {
@@ -54,6 +55,7 @@ class Layanan extends Model
         'kategori_harga',
         'estimasi_jam',
         'harga',
+        'max_menerima',
         'perlu_cuci',
         'perlu_setrika',
         'status_aktif',
@@ -64,6 +66,7 @@ class Layanan extends Model
         return [
             'estimasi_jam'  => 'integer',
             'harga'         => 'decimal:2',
+            'max_menerima'  => 'integer',
             'perlu_cuci'    => 'boolean',
             'perlu_setrika' => 'boolean',
             'status_aktif'  => 'boolean',
@@ -110,6 +113,33 @@ class Layanan extends Model
      * Apakah satuan layanan ini mengizinkan input desimal?
      * Hanya satuan 'Kg' yang boleh desimal; 'Pcs' dan 'Set' wajib bilangan bulat.
      */
+    public function getJumlahAktifAttribute(): float
+    {
+        if (!Schema::hasTable('detail_transaksi')) {
+            return 0.0;
+        }
+
+        return (float) \App\Models\DetailTransaksi::query()
+            ->where('id_layanan', $this->id_layanan)
+            ->whereHas('transaksi', fn (Builder $query) => $query
+                ->where('status_pembayaran', '!=', Transaksi::BAYAR_LUNAS))
+            ->sum('jumlah');
+    }
+
+    public function getSisaKapasitasAttribute(): ?float
+    {
+        if ($this->max_menerima === null) {
+            return null;
+        }
+
+        return max(0.0, (float) $this->max_menerima - $this->jumlah_aktif);
+    }
+
+    public function getKapasitasPenuhAttribute(): bool
+    {
+        return $this->max_menerima !== null && $this->sisa_kapasitas <= 0;
+    }
+
     public function allowsDecimalQuantity(): bool
     {
         return $this->satuan === 'Kg';

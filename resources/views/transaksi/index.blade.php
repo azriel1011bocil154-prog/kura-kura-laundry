@@ -170,9 +170,12 @@
                                 <a href="{{ route('transaksi.show', $trx->id_transaksi) }}" class="btn btn-sm btn-outline-purple btn-table-action" title="Kelola nota">
                                     <i class="bi bi-sliders"></i>
                                 </a>
-                                <a href="{{ route('transaksi.print', $trx->id_transaksi) }}" target="_blank" class="btn btn-sm btn-outline-success btn-table-action" title="Cetak / Download Nota & QRIS WA">
-                                    <i class="bi bi-whatsapp"></i>
+                                <a href="{{ route('transaksi.print', $trx->id_transaksi) }}" target="_blank" class="btn btn-sm btn-outline-secondary btn-table-action" title="Cetak / Download Nota">
+                                    <i class="bi bi-printer"></i>
                                 </a>
+                                <button type="button" class="btn btn-sm btn-outline-success btn-table-action btn-kirim-wa-status" data-url="{{ route('transaksi.whatsapp', $trx->id_transaksi) }}" data-customer="{{ $trx->pelanggan->nama ?? 'Pelanggan' }}" data-status="{{ $trx->status_pembayaran_label }}" title="Kirim nota dan status pembayaran via WhatsApp">
+                                    <i class="bi bi-whatsapp"></i>
+                                </button>
                                 <form action="{{ route('transaksi.destroy', $trx->id_transaksi) }}"
                                       method="POST"
                                       data-confirm-title="Hapus Nota Transaksi"
@@ -203,4 +206,74 @@
         {{ $transaksiList->links() }}
     </div>
 @endif
+
+<div class="modal fade" id="modalWhatsAppNota" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content border-0 shadow">
+            <div class="modal-header border-0">
+                <h5 class="modal-title fw-bold"><i class="bi bi-whatsapp text-success me-2"></i>Kirim Ringkasan Nota</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button>
+            </div>
+            <div class="modal-body">
+                <p class="mb-2">Pelanggan: <strong id="waNamaPelanggan">-</strong></p>
+                <p class="mb-2">Status pembayaran saat ini: <strong id="waStatusBayar">-</strong></p>
+                <div class="alert alert-info small mb-0">Pesan WA akan menyertakan total, jumlah dibayar, sisa tagihan, status yang benar, dan link nota. QRIS hanya dilampirkan jika dikirim dari panel QRIS aktif.</div>
+            </div>
+            <div class="modal-footer border-0">
+                <button type="button" class="btn btn-light" data-bs-dismiss="modal">Batal</button>
+                <button type="button" class="btn btn-success" id="btnKonfirmasiKirimWa"><i class="bi bi-send me-1"></i>Kirim WhatsApp</button>
+            </div>
+        </div>
+    </div>
+</div>
+<div class="toast-container position-fixed bottom-0 end-0 p-3" style="z-index:1090">
+    <div class="toast" id="toastWaNota" role="status" aria-live="polite" aria-atomic="true">
+        <div class="toast-header"><i class="bi bi-whatsapp text-success me-2"></i><strong class="me-auto">WhatsApp</strong><button type="button" class="btn-close" data-bs-dismiss="toast" aria-label="Tutup"></button></div>
+        <div class="toast-body" id="toastWaNotaPesan"></div>
+    </div>
+</div>
+@push('scripts')
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    const modalEl = document.getElementById('modalWhatsAppNota');
+    const modal = modalEl && window.bootstrap ? new bootstrap.Modal(modalEl) : null;
+    const btnSend = document.getElementById('btnKonfirmasiKirimWa');
+    let targetUrl = null;
+    document.querySelectorAll('.btn-kirim-wa-status').forEach((btn) => {
+        btn.addEventListener('click', function () {
+            targetUrl = btn.dataset.url;
+            document.getElementById('waNamaPelanggan').textContent = btn.dataset.customer || 'Pelanggan';
+            document.getElementById('waStatusBayar').textContent = btn.dataset.status || 'Belum Bayar';
+            if (modal) modal.show();
+        });
+    });
+    if (btnSend) btnSend.addEventListener('click', async function () {
+        if (!targetUrl) return;
+        btnSend.disabled = true;
+        try {
+            const response = await fetch(targetUrl, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.content || '',
+                    'Accept': 'application/json',
+                },
+                body: JSON.stringify({}),
+            });
+            const result = await response.json();
+            modal?.hide();
+            const toastEl = document.getElementById('toastWaNota');
+            document.getElementById('toastWaNotaPesan').textContent = result.message || (result.success ? 'Pesan diterima Fonnte.' : 'Pengiriman gagal.');
+            if (toastEl && window.bootstrap) new bootstrap.Toast(toastEl).show();
+        } catch (error) {
+            document.getElementById('toastWaNotaPesan').textContent = 'Koneksi gagal. Status pembayaran tidak berubah.';
+            const toastEl = document.getElementById('toastWaNota');
+            if (toastEl && window.bootstrap) new bootstrap.Toast(toastEl).show();
+        } finally {
+            btnSend.disabled = false;
+        }
+    });
+});
+</script>
+@endpush
 @endsection

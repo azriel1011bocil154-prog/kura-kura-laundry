@@ -61,6 +61,7 @@ class LayananRequest extends FormRequest
             'kategori_harga' => ['required', 'string', 'max:50'],
             'estimasi_jam'   => ['required', 'integer', Rule::in([12, 24, 48, 72])],
             'harga'          => ['required', 'numeric', 'gt:0', 'max:999999999.99'],
+            'max_menerima'   => ['nullable', 'integer', 'min:1', 'max:1000000'],
             'perlu_cuci'     => ['required', 'boolean'],
             'perlu_setrika'  => ['required', 'boolean'],
             'status_aktif'   => ['required', 'boolean'],

@@ -106,6 +106,27 @@ class TransaksiRequest extends FormRequest
         return [
             function (Validator $validator) {
                 $items = $this->input('items', []);
+                if (is_array($items)) {
+                    $quantities = collect($items)->filter(fn ($item) => is_array($item))
+                        ->groupBy(fn ($item) => (int) ($item['id_layanan'] ?? 0));
+                    foreach ($quantities as $idLayanan => $rows) {
+                        $layanan = Layanan::find($idLayanan);
+                        if (!$layanan || $layanan->max_menerima === null) {
+                            continue;
+                        }
+                        $requested = (float) $rows->sum(fn ($row) => (float) ($row['jumlah'] ?? 0));
+                        $active = (float) $layanan->jumlah_aktif;
+                        if ($requested + $active > (float) $layanan->max_menerima + 0.00001) {
+                            $sisa = max(0, (float) $layanan->max_menerima - $active);
+                            $validator->errors()->add(
+                                'items',
+                                'Kapasitas layanan "' . $layanan->nama_layanan . '" penuh. Sisa kapasitas: ' . rtrim(rtrim(number_format($sisa, 2, ',', '.'), '0'), ',') . ' ' . $layanan->satuan . '.'
+                            );
+                        }
+                    }
+                }
+
+                $items = $this->input('items', []);
                 if (!is_array($items) || empty($items)) {
                     return;
                 }

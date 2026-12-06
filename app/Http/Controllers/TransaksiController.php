@@ -101,6 +101,7 @@ class TransaksiController extends Controller
         $pelangganList = Pelanggan::orderBy('nama')->get();
 
         $layananAktifList = Layanan::aktif()
+            ->kapasitasTersedia()
             ->orderByRaw("CASE jenis_layanan WHEN 'Kiloan' THEN 0 WHEN 'Satuan' THEN 1 ELSE 2 END")
             ->orderBy('nama_layanan')
             ->orderBy('harga')

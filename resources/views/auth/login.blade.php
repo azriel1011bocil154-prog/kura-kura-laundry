@@ -33,9 +33,9 @@
         <div class="login-card" id="interactiveLoginCard">
             <div class="row g-0">
                 <!-- Kolom Kiri: Identitas Brand & Mesin Cuci Interaktif -->
-                <div class="col-lg-5 login-hero-side">
-                    <div>
-                        <div class="d-flex align-items-center justify-content-between mb-4">
+                <div class="col-lg-5 login-hero-side d-none d-lg-flex">
+                    <div class="w-100">
+                        <div class="d-flex align-items-center justify-content-center mb-4">
                             <div class="d-flex align-items-center gap-3">
                                 <img src="{{ asset('assets/images/logo.png') }}"
                                      alt="Logo Kura Kura Laundry"
@@ -49,53 +49,51 @@
                             </div>
                         </div>
 
-                        <h2 class="h4 fw-bold mb-2 text-white" style="letter-spacing: -0.02em;">
-                            Kendali Operasional Laundry dalam Satu Panel Presisi.
+                        <h2 class="h5 fw-bold mb-3 text-white text-center" style="letter-spacing: -0.02em;">
+                            Kendali Operasional Laundry<br>dalam Satu Panel Presisi.
                         </h2>
-                        <p class="small text-white text-opacity-75 mb-3">
-                            Dirancang khusus untuk <strong>Owner</strong> dan <strong>Admin Operasional</strong>.
+                        <p class="small text-white text-opacity-75 mb-4 text-center">
+                            Dirancang khusus untuk <strong>Owner</strong> dan <strong>Admin Operasional</strong>.<br>
                             Pencatatan nota, pelacakan cucian, stok bahan (ml), hingga notifikasi WhatsApp otomatis.
                         </p>
 
                         <!-- Widget Interaktif Mesin Cuci Berputar (Bereaksi saat user mengetik) -->
-                        <div class="washer-showcase">
+                        <div class="washer-showcase mx-auto" style="max-width: 320px;">
                             <div class="washer-drum-outer" title="Indikator Aktivitas Sistem">
                                 <div class="washer-drum-inner">
                                     <i class="bi bi-droplet-half text-white fs-5"></i>
                                 </div>
                             </div>
                             <div>
-                                <div class="d-flex align-items-center gap-2 mb-1">
+                                <div class="d-flex align-items-center justify-content-center gap-2 mb-1">
                                     <span class="live-status-dot"></span>
                                     <span class="small fw-bold text-white" id="washerStatusText">
                                         Sistem Siap • Menunggu Otorisasi
                                     </span>
                                 </div>
-                                <div class="text-white text-opacity-75" style="font-size: 0.74rem;">
+                                <div class="text-white text-opacity-75 text-center" style="font-size: 0.74rem;">
                                     Ketik email &amp; kata sandi atau klik pintasan akun uji di samping untuk masuk.
                                 </div>
                             </div>
                         </div>
                     </div>
 
-                    <div class="pt-3 border-top border-white border-opacity-15 small text-white text-opacity-75 d-flex justify-content-between align-items-center">
+                    <div class="pt-3 border-top border-white border-opacity-15 small text-white text-opacity-75 d-flex justify-content-center align-items-center">
                         <span><i class="bi bi-shield-check me-1"></i> Proteksi Role &amp; Status Aktif</span>
-                        <span class="badge bg-white bg-opacity-10 text-white">v1.10 MVC</span>
+                        <span class="badge bg-white bg-opacity-10 text-white ms-3">v1.10 MVC</span>
                     </div>
                 </div>
 
                 <!-- Kolom Kanan: Formulir Login -->
                 <div class="col-lg-7 p-4 p-md-5 bg-white">
-                    <div class="d-flex justify-content-between align-items-start mb-4">
-                        <div>
-                            <span class="badge bg-purple-soft px-3 py-1 rounded-pill mb-2">
-                                <i class="bi bi-lock-fill me-1"></i> Portal Internal Staf &amp; Owner
-                            </span>
-                            <h3 class="h4 fw-bold text-dark mb-1">Masuk ke Akun Anda</h3>
-                            <p class="text-muted small mb-0">
-                                Gunakan email terdaftar yang berstatus aktif untuk melanjutkan.
-                            </p>
-                        </div>
+                    <div class="d-flex justify-content-center align-items-center flex-column text-center mb-4">
+                        <span class="badge bg-purple-soft px-3 py-1 rounded-pill mb-3">
+                            <i class="bi bi-lock-fill me-1"></i> Portal Internal Staf &amp; Owner
+                        </span>
+                        <h3 class="h4 fw-bold text-dark mb-1">Masuk ke Akun Anda</h3>
+                        <p class="text-muted small mb-0">
+                            Gunakan email terdaftar yang berstatus aktif untuk melanjutkan.
+                        </p>
                     </div>
 
                     <!-- Pesan Sukses Logout / Status -->
@@ -173,7 +171,7 @@
                         </div>
 
                         <!-- Ingat Saya -->
-                        <div class="d-flex justify-content-between align-items-center mb-4">
+                        <div class="d-flex justify-content-center align-items-center mb-4">
                             <div class="form-check">
                                 <input class="form-check-input" type="checkbox" name="remember" id="rememberCheck" value="1">
                                 <label class="form-check-label small text-muted" for="rememberCheck">
@@ -190,7 +188,7 @@
 
                     <!-- Panel Pintasan Pengujian Role -->
                     <div class="pt-3 border-top">
-                        <div class="d-flex align-items-center justify-content-between mb-2">
+                        <div class="d-flex align-items-center justify-content-center mb-3">
                             <span class="small fw-bold text-secondary">
                                 <i class="bi bi-terminal-fill text-purple me-1"></i> Pintasan Pengujian Akun (Klik untuk Isi Otomatis)
                             </span>

@@ -6,10 +6,10 @@
     $isDp = $transaksi->isDp();
     $isLunas = $transaksi->isLunas();
     $qrisPending = $qrisTerakhir?->status === 'pending';
-    $lockedQrisAmount = session('qris_amount', $qrisPending ? $qrisTerakhir?->amount : null);
-    $paymentModeLocked = session()->has('qris_amount') || $qrisPending || $qrisTerakhir?->status === 'paid';
+    $lockedQrisAmount = session('qris_amount', $qrisPending ? $qrisTerakhir?->amount : ($isDp ? $sisaAktual : null));
+    $paymentModeLocked = session()->has('qris_amount') || $qrisPending;
     $qrisAmountForDisplay = $lockedQrisAmount ?? $qrisTerakhir?->amount;
-    $paymentModeLabel = $qrisAmountForDisplay !== null && (float) $qrisAmountForDisplay < (float) $transaksi->total_harga ? 'DP awal' : 'Lunas';
+    $paymentModeLabel = ($qrisPending || session()->has('qris_amount')) && $qrisAmountForDisplay !== null && (float) $qrisAmountForDisplay < (float) $transaksi->total_harga ? 'DP awal' : 'Lunas';
 @endphp
 
 <!-- Header Bar Terpadu -->
@@ -335,7 +335,7 @@
                                 <h6 class="mb-0 fw-bold small"><i class="bi bi-qr-code-scan text-purple me-1"></i>QRIS Pembayaran Otomatis (Midtrans)</h6>
                             </div>
                             <div class="card-body">
-                                <div id="qrisGatewayCode" class="text-center mb-2"></div>
+                                <div id="qrisGatewayCode" class="d-flex justify-content-center align-items-center mb-2"></div>
                                 <div class="fw-bold text-center mb-1">Nominal: <span id="qrisGatewayAmount"></span></div>
                                 <div id="qrisGatewayNote" class="small text-muted text-center mb-2"></div>
                                 <div class="small text-muted text-center mb-2">Berlaku sampai: <span id="qrisGatewayExpires"></span></div>
@@ -773,7 +773,8 @@ document.addEventListener('DOMContentLoaded', function () {
     }
 
     // Pulihkan QRIS aktif saat halaman dibuka kembali agar polling/WA tetap dapat dipakai.
-    if (existingQris) {
+    // Jika transaksi sudah DP (masih ada sisa tagihan) dan QRIS sebelumnya sudah paid, jangan kunci form pelunasan sisa.
+    if (existingQris && (existingQris.status !== 'paid' || {{ (float) $transaksi->sisa_tagihan_aktual }} <= 0.01)) {
         currentOrderId = existingQris.order_id;
         qrisGenerated = true;
         qrCodeContainer.innerHTML = '';
@@ -864,6 +865,32 @@ document.addEventListener('DOMContentLoaded', function () {
         });
     }
 
+    function showWaPopup(success, message) {
+        const modalEl = document.getElementById('modalNotifikasiWa');
+        const headerEl = document.getElementById('modalWaHeader');
+        const iconEl = document.getElementById('modalWaIcon');
+        const titleEl = document.getElementById('modalNotifikasiWaLabel');
+        const bodyEl = document.getElementById('modalWaMessage');
+        if (!modalEl || typeof bootstrap === 'undefined') {
+            return;
+        }
+        if (headerEl) {
+            headerEl.style.background = success
+                ? 'linear-gradient(135deg,#198754,#20c997)'
+                : 'linear-gradient(135deg,#dc3545,#e35d6a)';
+        }
+        if (iconEl) {
+            iconEl.className = success ? 'bi bi-whatsapp me-2' : 'bi bi-exclamation-triangle-fill me-2';
+        }
+        if (titleEl) {
+            titleEl.textContent = success ? 'WhatsApp Terkirim' : 'Gagal Mengirim WhatsApp';
+        }
+        if (bodyEl) {
+            bodyEl.textContent = message;
+        }
+        bootstrap.Modal.getOrCreateInstance(modalEl).show();
+    }
+
     // WhatsApp Send Button Handler
     if (btnWhatsApp) {
         btnWhatsApp.addEventListener('click', function () {
@@ -882,10 +909,14 @@ document.addEventListener('DOMContentLoaded', function () {
                 btnWhatsApp.disabled = false;
                 btnWhatsApp.innerHTML = '<i class="bi bi-whatsapp me-1"></i>Kirim QRIS &amp; Nota ke WhatsApp';
                 if (res.success) {
-                    alert('Berhasil dikirim ke WhatsApp pelanggan!');
+                    showWaPopup(true, res.message || 'Nota dan QRIS berhasil dikirim ke WhatsApp pelanggan!');
                 } else {
-                    alert('Gagal kirim WA: ' + (res.message || 'Unknown error'));
+                    showWaPopup(false, res.message || 'Gagal mengirim pesan WhatsApp. Periksa konfigurasi Fonnte.');
                 }
+            }).catch(() => {
+                btnWhatsApp.disabled = false;
+                btnWhatsApp.innerHTML = '<i class="bi bi-whatsapp me-1"></i>Kirim QRIS &amp; Nota ke WhatsApp';
+                showWaPopup(false, 'Tidak dapat terhubung ke server. Coba lagi.');
             });
         });
     }
@@ -893,6 +924,23 @@ document.addEventListener('DOMContentLoaded', function () {
 </script>
 @endpush
 @endif
+
+<div class="modal fade" id="modalNotifikasiWa" tabindex="-1" aria-labelledby="modalNotifikasiWaLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-sm">
+        <div class="modal-content border-0 shadow-lg rounded-4 overflow-hidden">
+            <div id="modalWaHeader" class="modal-header border-0 text-white" style="background:linear-gradient(135deg,#198754,#20c997)">
+                <h6 class="modal-title fw-bold mb-0"><i id="modalWaIcon" class="bi bi-whatsapp me-2"></i><span id="modalNotifikasiWaLabel">WhatsApp Terkirim</span></h6>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Tutup"></button>
+            </div>
+            <div class="modal-body p-4 text-center">
+                <p id="modalWaMessage" class="mb-0 small text-dark"></p>
+            </div>
+            <div class="modal-footer border-0 justify-content-center pt-0 pb-4">
+                <button type="button" class="btn btn-success px-4 rounded-pill" data-bs-dismiss="modal">OK</button>
+            </div>
+        </div>
+    </div>
+</div>
 
 @if($isLunas && $qrisTerakhir?->status === \App\Models\QrisTransaksi::STATUS_PAID)
 @push('scripts')
@@ -902,6 +950,19 @@ document.addEventListener('DOMContentLoaded', function () {
     if (!button) return;
     button.addEventListener('click', async function () {
         button.disabled = true;
+        const modalEl = document.getElementById('modalNotifikasiWa');
+        const headerEl = document.getElementById('modalWaHeader');
+        const iconEl = document.getElementById('modalWaIcon');
+        const titleEl = document.getElementById('modalNotifikasiWaLabel');
+        const bodyEl = document.getElementById('modalWaMessage');
+        const showPopup = (success, message) => {
+            if (!modalEl || typeof bootstrap === 'undefined') return;
+            if (headerEl) headerEl.style.background = success ? 'linear-gradient(135deg,#198754,#20c997)' : 'linear-gradient(135deg,#dc3545,#e35d6a)';
+            if (iconEl) iconEl.className = success ? 'bi bi-whatsapp me-2' : 'bi bi-exclamation-triangle-fill me-2';
+            if (titleEl) titleEl.textContent = success ? 'WhatsApp Terkirim' : 'Gagal Mengirim WhatsApp';
+            if (bodyEl) bodyEl.textContent = message;
+            bootstrap.Modal.getOrCreateInstance(modalEl).show();
+        };
         try {
             const response = await fetch('{{ route('transaksi.whatsapp', $transaksi->id_transaksi) }}', {
                 method: 'POST',
@@ -909,9 +970,9 @@ document.addEventListener('DOMContentLoaded', function () {
                 body: JSON.stringify({order_id: @json($qrisTerakhir->order_id)})
             });
             const result = await response.json();
-            alert(result.message || (result.success ? 'Berhasil.' : 'Pengiriman gagal.'));
+            showPopup(Boolean(result.success), result.message || (result.success ? 'Nota dan QRIS berhasil dikirim ke WhatsApp pelanggan!' : 'Pengiriman gagal.'));
         } catch (error) {
-            alert('Tidak dapat terhubung ke server. Coba lagi.');
+            showPopup(false, 'Tidak dapat terhubung ke server. Coba lagi.');
         } finally {
             button.disabled = false;
         }

@@ -204,7 +204,7 @@
                 @if($qrisUrl)
                     <img src="{{ $qrisUrl }}" alt="QRIS pembayaran Kura Kura Laundry" width="165" height="165">
                 @elseif($qrisPayload)
-                    <div id="notaQrisCode" class="d-inline-block bg-white p-2 rounded border"></div>
+                    <div id="notaQrisCode" class="d-inline-flex justify-content-center align-items-center bg-white p-2 rounded border"></div>
                 @else
                     <div class="alert alert-warning small mb-0">QR pembayaran belum dibuat. Kembali ke nota dan buat QRIS sebelum mengunduh nota.</div>
                 @endif

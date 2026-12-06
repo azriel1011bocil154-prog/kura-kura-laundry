@@ -706,7 +706,24 @@ class QrisGatewayTest extends TestCase
             ->assertSee('id="selectMetodeBayar"', false)
             ->assertSee('value="QRIS"', false)
             ->assertSee('id="qrisGatewayArea"', false)
+            ->assertSee('id="modalNotifikasiWa"', false)
             ->assertDontSee('Bayar dengan QRIS (Midtrans)');
+    }
+
+    public function test_setelah_dp_qris_form_pelunasan_tetap_tampil_dan_bisa_pilih_tunai_atau_qris(): void
+    {
+        $user = $this->createUser();
+        $transaksi = $this->createTransaksiDp($user);
+        $this->buatQris($transaksi, $user, 'DP-PAID', 30000, QrisTransaksi::STATUS_PAID);
+
+        $response = $this->actingAs($user)->get(route('transaksi.show', $transaksi->id_transaksi));
+
+        $response->assertOk()
+            ->assertSee('id="formCatatBayar" class=""', false)
+            ->assertSee('Pelunasan Akhir Setelah DP')
+            ->assertSee('id="selectMetodeBayar"', false)
+            ->assertSee('value="70000"', false)
+            ->assertDontSee("alert('Berhasil dikirim ke WhatsApp pelanggan!')", false);
     }
 
 

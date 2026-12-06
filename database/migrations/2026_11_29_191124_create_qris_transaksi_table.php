@@ -14,14 +14,12 @@ return new class extends Migration
             $table->foreignId('id_transaksi')
                 ->constrained('transaksi', 'id_transaksi')
                 ->cascadeOnUpdate()
-                ->restrictOnDelete()
-                ->index();
+                ->restrictOnDelete();
 
             $table->foreignId('id_user')
                 ->constrained('users', 'id')
                 ->cascadeOnUpdate()
-                ->restrictOnDelete()
-                ->index();
+                ->restrictOnDelete();
 
             $table->string('order_id', 50)->unique();
             $table->decimal('amount', 14, 2);

@@ -5,10 +5,12 @@ namespace App\Http\Controllers;
 use App\Http\Requests\LayananRequest;
 use App\Models\Bahan;
 use App\Models\Layanan;
+use Illuminate\Database\QueryException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\View\View;
 
@@ -152,23 +154,24 @@ class LayananController extends Controller
         try {
             DB::transaction(function () use ($layanan) {
                 if (Schema::hasTable('detail_transaksi')) {
-                    $updateSnapshot = [];
                     if (Schema::hasColumn('detail_transaksi', 'nama_layanan_snapshot')) {
-                        $updateSnapshot['nama_layanan_snapshot'] = $layanan->nama_layanan;
-                        $updateSnapshot['kategori_harga_snapshot'] = $layanan->kategori_harga;
-                        $updateSnapshot['satuan_snapshot'] = $layanan->satuan;
-                    }
-
-                    // Coba set id_layanan = null pada detail_transaksi agar FK tidak memblokir penghapusan
-                    try {
-                        DB::statement('ALTER TABLE `detail_transaksi` MODIFY `id_layanan` BIGINT UNSIGNED NULL');
-                    } catch (\Throwable $e) {}
-
-                    try {
                         DB::table('detail_transaksi')
                             ->where('id_layanan', $layanan->id_layanan)
-                            ->update(array_merge($updateSnapshot, ['id_layanan' => null]));
-                    } catch (\Throwable $e) {}
+                            ->update([
+                                'nama_layanan_snapshot'   => $layanan->nama_layanan,
+                                'kategori_harga_snapshot' => $layanan->kategori_harga,
+                                'satuan_snapshot'         => $layanan->satuan,
+                            ]);
+                    }
+
+                    // Lepaskan relasi agar histori nota tetap ada (id_layanan nullable, dijamin oleh migrasi).
+                    DB::table('detail_transaksi')
+                        ->where('id_layanan', $layanan->id_layanan)
+                        ->update(['id_layanan' => null]);
+                }
+
+                if (Schema::hasTable('layanan_bahan')) {
+                    $layanan->bahan()->detach();
                 }
 
                 $layanan->delete();
@@ -178,9 +181,22 @@ class LayananController extends Controller
                 ->route('layanan.index')
                 ->with('success', 'Layanan "' . $namaLengkap . '" berhasil dihapus dari daftar layanan.');
         } catch (\Throwable $e) {
+            report($e);
+            Log::error('Gagal menghapus layanan', [
+                'id_layanan' => $layanan->id_layanan,
+                'message'    => $e->getMessage(),
+            ]);
+
+            $isIntegrityViolation = $e instanceof QueryException
+                && (string) $e->getCode() === '23000';
+
+            $pesan = $isIntegrityViolation
+                ? 'Layanan "' . $namaLengkap . '" masih terhubung dengan data lain dan tidak bisa dihapus. Gunakan "Nonaktifkan" sebagai gantinya.'
+                : 'Gagal menghapus layanan. Silakan coba lagi atau hubungi admin.';
+
             return redirect()
                 ->route('layanan.index')
-                ->with('error', 'Gagal menghapus layanan "' . $namaLengkap . '". Jalankan php artisan migrate terlebih dahulu.');
+                ->with('error', $pesan);
         }
     }
 }

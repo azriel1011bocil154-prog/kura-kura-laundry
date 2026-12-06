@@ -7,7 +7,9 @@ use App\Models\Layanan;
 use App\Models\Transaksi;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\URL;
 use Illuminate\Validation\ValidationException;
 
 class TransaksiService
@@ -226,7 +228,90 @@ class TransaksiService
                 }
             }
 
+            // Kirim notifikasi WhatsApp otomatis ke pelanggan saat transaksi dibuat
+            $this->kirimWhatsAppOtomatis($transaksi);
+
             return $transaksi->fresh(['pelanggan', 'user', 'detailTransaksi.layanan', 'pembayaran']);
         });
+    }
+
+    protected function kirimWhatsAppOtomatis(Transaksi $transaksi): void
+    {
+        try {
+            $transaksi->loadMissing(['pelanggan', 'detailTransaksi.layanan', 'pembayaran']);
+            $pelanggan = $transaksi->pelanggan;
+            $noTelepon = $pelanggan?->no_telepon ?? '';
+
+            if (! $noTelepon) {
+                return;
+            }
+
+            $phone = $this->formatPhoneNumber($noTelepon);
+            $caption = $this->buildStatusWhatsAppCaption($transaksi);
+            $fonnteToken = trim((string) config('services.fonnte.token'));
+            $fonnteUrl = trim((string) config('services.fonnte.url', 'https://api.fonnte.com/send'));
+
+            if ((bool) config('services.fonnte.sandbox_mode', true)) {
+                return;
+            }
+            if ($fonnteToken === '') {
+                return;
+            }
+
+            Http::withHeaders(['Authorization' => $fonnteToken])
+                ->asForm()
+                ->timeout(max(5, (int) config('services.fonnte.timeout', 15)))
+                ->post($fonnteUrl, [
+                    'target' => $phone,
+                    'message' => $caption,
+                    'countryCode' => '62',
+                ]);
+        } catch (\Throwable $e) {
+            // Log error tapi jangan gagal transaksi
+            report($e);
+        }
+    }
+
+    protected function formatPhoneNumber(string $phone): string
+    {
+        $phone = preg_replace('/[^0-9]/', '', $phone);
+        if (str_starts_with($phone, '08')) {
+            return '62' . substr($phone, 1);
+        }
+        if (str_starts_with($phone, '628')) {
+            return $phone;
+        }
+        if (str_starts_with($phone, '8')) {
+            return '62' . $phone;
+        }
+        return $phone;
+    }
+
+    protected function buildStatusWhatsAppCaption(Transaksi $transaksi): string
+    {
+        $layanan = $transaksi->detailTransaksi->map(function ($detail) {
+            $nama = $detail->layanan?->nama_layanan ?? 'Layanan';
+            return '• ' . $nama . ': ' . $detail->jumlah_formatted . ' x ' . $detail->harga_satuan_formatted . ' = ' . $detail->subtotal_formatted;
+        })->implode("\n");
+        $totalTerbayar = (float) $transaksi->total_dibayar;
+        $sisa = (float) $transaksi->sisa_tagihan_aktual;
+        $status = $transaksi->status_pembayaran_label;
+        $notaUrl = URL::signedRoute('transaksi.public-nota', [
+            'transaksi' => $transaksi->id_transaksi,
+        ]);
+
+        return implode("\n", [
+            '🧺 *KURA KURA LAUNDRY*',
+            'Nota: *' . $transaksi->no_nota . '*',
+            'Pelanggan: ' . ($transaksi->pelanggan?->nama ?? '-'),
+            'Rincian layanan:', $layanan ?: '• -',
+            'Total tagihan: Rp ' . number_format((float) $transaksi->total_harga, 0, ',', '.'),
+            'Sudah dibayar: Rp ' . number_format($totalTerbayar, 0, ',', '.'),
+            'Sisa tagihan: Rp ' . number_format($sisa, 0, ',', '.'),
+            'Status pembayaran: *' . strtoupper($status) . '*',
+            'Tanggal: ' . ($transaksi->tanggal_transaksi?->format('d/m/Y H:i') ?? '-'),
+            'Nota lengkap: ' . $notaUrl,
+            'Terima kasih telah menggunakan Kura Kura Laundry 🙏',
+        ]);
     }
 }

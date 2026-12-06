@@ -77,6 +77,13 @@
         @error('harga')<div class="invalid-feedback d-block">{{ $message }}</div>@enderror
     </div>
 
+    <div class="col-md-4">
+        <label for="max_menerima" class="form-label fw-semibold">Kapasitas Maksimal Diterima <span class="text-muted fw-normal">(Opsional)</span></label>
+        <input type="number" min="1" max="1000000" step="1" name="max_menerima" id="max_menerima" value="{{ old('max_menerima', $isEdit ? $layanan->max_menerima : '') }}" class="form-control @error('max_menerima') is-invalid @enderror" placeholder="Kosongkan jika tanpa batas">
+        @error('max_menerima')<div class="invalid-feedback">{{ $message }}</div>@enderror
+        <div class="form-text">Batas kuantitas total layanan yang masih memiliki tagihan. Kg dihitung dalam Kg, Pcs/Set dalam unit.</div>
+    </div>
+
     <div class="col-md-8">
         <label class="form-label fw-semibold d-block">Tahapan Pengerjaan <span class="text-danger">*</span></label>
         <div class="d-flex gap-4 pt-1">

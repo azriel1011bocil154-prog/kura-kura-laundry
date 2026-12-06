@@ -217,7 +217,11 @@
             <div class="modal-body">
                 <p class="mb-2">Pelanggan: <strong id="waNamaPelanggan">-</strong></p>
                 <p class="mb-2">Status pembayaran saat ini: <strong id="waStatusBayar">-</strong></p>
-                <div class="alert alert-info small mb-0">Pesan WA akan menyertakan total, jumlah dibayar, sisa tagihan, status yang benar, dan link nota. QRIS hanya dilampirkan jika dikirim dari panel QRIS aktif.</div>
+                <div class="alert alert-info small mb-2">Pesan WA akan menyertakan total, jumlah dibayar, sisa tagihan, status yang benar, dan link nota. QRIS hanya dilampirkan jika dikirim dari panel QRIS aktif.</div>
+                <div class="mb-2">
+                    <label for="waCatatan" class="form-label small fw-semibold">Catatan Tambahan (Opsional)</label>
+                    <textarea class="form-control form-control-sm" id="waCatatan" rows="2" placeholder="Contoh: Pakai deterjen wangi,antar ke alamat X..."></textarea>
+                </div>
             </div>
             <div class="modal-footer border-0">
                 <button type="button" class="btn btn-light" data-bs-dismiss="modal">Batal</button>
@@ -251,6 +255,7 @@ document.addEventListener('DOMContentLoaded', function () {
         if (!targetUrl) return;
         btnSend.disabled = true;
         try {
+            const catatan = document.getElementById('waCatatan')?.value?.trim() || '';
             const response = await fetch(targetUrl, {
                 method: 'POST',
                 headers: {
@@ -258,7 +263,7 @@ document.addEventListener('DOMContentLoaded', function () {
                     'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.content || '',
                     'Accept': 'application/json',
                 },
-                body: JSON.stringify({}),
+                body: JSON.stringify({ catatan }),
             });
             const result = await response.json();
             modal?.hide();

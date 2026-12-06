@@ -713,7 +713,7 @@ document.addEventListener('DOMContentLoaded', function () {
     if (btnManualConfirm) {
         btnManualConfirm.addEventListener('click', function () {
             if (!currentOrderId) return;
-            if (!confirm('Yakin pembayaran QRIS sudah masuk dan ingin dicatat manual? Pastikan nominal sudah benar.')) return;
+            if (!confirm('Kamu sudah memverifikasi bukti pembayaran di aplikasi merchant Midtrans dan nominalnya cocok? Konfirmasi ini akan mencatat pembayaran manual meski status gateway belum settlement.')) return;
 
             btnManualConfirm.disabled = true;
             btnManualConfirm.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Memproses...';
@@ -725,7 +725,7 @@ document.addEventListener('DOMContentLoaded', function () {
                     'Accept': 'application/json',
                     'X-CSRF-TOKEN': '{{ csrf_token() }}',
                 },
-                body: JSON.stringify({ order_id: currentOrderId }),
+                body: JSON.stringify({ order_id: currentOrderId, confirmed: true }),
             })
             .then(r => r.json())
             .then(data => {

@@ -7,6 +7,7 @@ use App\Models\Bahan;
 use App\Models\DetailTransaksi;
 use App\Models\Layanan;
 use App\Models\Pelanggan;
+use App\Models\Pembayaran;
 use App\Models\QrisTransaksi;
 use App\Models\Transaksi;
 use App\Services\MidtransQrisService;
@@ -177,7 +178,7 @@ class TransaksiController extends Controller
 
     public function print(Request $request, Transaksi $transaksi): View
     {
-        $transaksi->load(['pelanggan', 'user', 'detailTransaksi.layanan', 'pembayaran.user', 'qrisTransaksi']);
+        $transaksi->load(['pelanggan', 'user', 'detailTransaksi.layanan', 'pembayaran.user']);
 
         $sisa = round((float) $transaksi->sisa_tagihan_aktual, 2);
 
@@ -191,37 +192,34 @@ class TransaksiController extends Controller
         $qrisUrl = null;
         $isDemoQris = false;
 
-        // Jika ada nominal spesifik yang diminta (dari form pembayaran/QRIS)
-        if ($hasJumlahBayar && is_numeric($requestedAmount)) {
+        // Ambil satu QRIS terbaru dari database; relasi berupa Collection tidak mendukung query builder.
+        $qrisQuery = QrisTransaksi::where('id_transaksi', $transaksi->id_transaksi);
+        if (! $transaksi->isDp() && $hasJumlahBayar && is_numeric($requestedAmount)) {
             $requestedAmount = round((float) $requestedAmount, 2);
             if ($requestedAmount > 0 && $requestedAmount <= $sisa + 0.01) {
                 $nominalQris = $requestedAmount;
-
-                // Cari QRIS yang cocok dengan nominal ini (prioritaskan yang pending/not expired)
-                $qrisAktif = $transaksi->qrisTransaksi
+                $qrisAktif = (clone $qrisQuery)
                     ->where('amount', $nominalQris)
-                    ->where(function ($q) {
-                        $q->where('status', QrisTransaksi::STATUS_PENDING)
-                          ->where(function ($q2) {
-                              $q2->whereNull('expires_at')
-                                 ->orWhere('expires_at', '>', now());
-                          })
-                          ->orWhere('status', QrisTransaksi::STATUS_PAID);
+                    ->where(function ($query) {
+                        $query->where(function ($pending) {
+                            $pending->where('status', QrisTransaksi::STATUS_PENDING)
+                                ->where(function ($expires) {
+                                    $expires->whereNull('expires_at')->orWhere('expires_at', '>', now());
+                                });
+                        })->orWhere('status', QrisTransaksi::STATUS_PAID);
                     })
-                    ->latest('id_qris')
+                    ->orderByDesc('id_qris')
                     ->first();
             }
         }
 
-        // Jika tidak ada query param atau nominal tidak valid, coba cari QRIS aktif apa pun
         if (! $qrisAktif) {
-            $qrisAktif = $transaksi->qrisTransaksi
+            $qrisAktif = (clone $qrisQuery)
                 ->where('status', QrisTransaksi::STATUS_PENDING)
-                ->where(function ($q) {
-                    $q->whereNull('expires_at')
-                      ->orWhere('expires_at', '>', now());
+                ->where(function ($query) {
+                    $query->whereNull('expires_at')->orWhere('expires_at', '>', now());
                 })
-                ->latest('id_qris')
+                ->orderByDesc('id_qris')
                 ->first();
         }
 
@@ -245,6 +243,7 @@ class TransaksiController extends Controller
             'qrisUrl'        => $qrisUrl,
             'isDemoQris'     => $isDemoQris,
             'hasJumlahBayar' => $hasJumlahBayar,
+            'qrisAktif'      => $qrisAktif,
         ]);
     }
 
@@ -528,36 +527,58 @@ class TransaksiController extends Controller
     public function manualConfirmQris(Request $request, Transaksi $transaksi): JsonResponse
     {
         $request->validate([
-            'order_id' => 'required|string',
+            'order_id' => ['required', 'string'],
+            'confirmed' => ['required', 'accepted'],
         ]);
 
-        $qris = $transaksi->qrisTransaksi()->where('order_id', $request->order_id)->first();
+        $qris = $transaksi->qrisTransaksi()->where('order_id', $request->string('order_id'))->first();
 
         if (! $qris) {
-            return response()->json(['success' => false, 'message' => 'QRIS tidak ditemukan.'], 404);
+            return response()->json(['success' => false, 'message' => 'QRIS tidak ditemukan untuk nota ini.'], 404);
         }
 
-        if ($qris->status === QrisTransaksi::STATUS_PAID) {
-            return response()->json(['success' => true, 'message' => 'QRIS sudah terkonfirmasi dibayar.']);
-        }
-
-        // Cek status ke Midtrans sebagai validasi tambahan
-        $midtransService = app(MidtransQrisService::class);
-        $checked = $midtransService->checkStatus($qris);
-
-        // Jika Midtrans bilang sudah dibayar, gunakan status tersebut
+        // Selalu cek status Midtrans terlebih dahulu; settlement diproses melalui service idempoten.
+        $checked = app(MidtransQrisService::class)->checkStatus($qris);
         if ($checked->status === QrisTransaksi::STATUS_PAID) {
-            $this->processQrisPayment($transaksi, $checked);
-            return response()->json(['success' => true, 'message' => 'Pembayaran QRIS terdeteksi via Midtrans dan berhasil dicatat.']);
+            return response()->json(['success' => true, 'message' => 'Pembayaran sudah terverifikasi Midtrans dan tercatat.']);
         }
 
-        // Jika belum dibayar tapi user yakin (konfirmasi manual), catat sebagai paid
-        // Ini untuk kasus edge: pembayaran masuk tapi webhook gagal/tertunda
-        DB::transaction(function () use ($transaksi, $qris) {
-            $this->processQrisPayment($transaksi, $qris);
-        });
+        try {
+            $message = DB::transaction(function () use ($transaksi, $qris, $request) {
+                $lockedQris = QrisTransaksi::whereKey($qris->getKey())->lockForUpdate()->firstOrFail();
+                if ($lockedQris->status === QrisTransaksi::STATUS_PAID) {
+                    return 'Pembayaran QRIS sudah tercatat sebelumnya.';
+                }
+                if (! in_array($lockedQris->status, [QrisTransaksi::STATUS_PENDING, QrisTransaksi::STATUS_REVIEW], true)) {
+                    throw ValidationException::withMessages(['order_id' => 'QRIS sudah kedaluwarsa atau gagal. Buat QRIS baru sebelum konfirmasi.']);
+                }
+                if ($lockedQris->id_pembayaran) {
+                    return 'Pembayaran QRIS sudah tercatat sebelumnya.';
+                }
 
-        return response()->json(['success' => true, 'message' => 'Pembayaran QRIS dikonfirmasi manual dan berhasil dicatat.']);
+                $pembayaran = app(\App\Services\PembayaranService::class)->catatPembayaran(
+                    $transaksi,
+                    [
+                        'jumlah_bayar' => (float) $lockedQris->amount,
+                        'metode_pembayaran' => Pembayaran::METODE_QRIS,
+                        'tanggal_bayar' => now()->toDateTimeString(),
+                        'keterangan' => 'Konfirmasi manual QRIS (Order ID: ' . $lockedQris->order_id . ')',
+                    ],
+                    (int) $request->user()->id
+                );
+
+                $lockedQris->status = QrisTransaksi::STATUS_PAID;
+                $lockedQris->paid_at = now();
+                $lockedQris->id_pembayaran = $pembayaran->id_pembayaran;
+                $lockedQris->save();
+
+                return 'Pembayaran QRIS dikonfirmasi manual dan berhasil dicatat.';
+            });
+        } catch (ValidationException $e) {
+            return response()->json(['success' => false, 'message' => $e->getMessage()], 422);
+        }
+
+        return response()->json(['success' => true, 'message' => $message]);
     }
 
     /**

@@ -18,6 +18,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\URL;
 use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 
@@ -180,6 +181,16 @@ class TransaksiController extends Controller
 
     public function print(Request $request, Transaksi $transaksi): View
     {
+        return view('transaksi.print', $this->buildPrintViewData($request, $transaksi, false));
+    }
+
+    public function publicNota(Request $request, Transaksi $transaksi): View
+    {
+        return view('transaksi.print', $this->buildPrintViewData($request, $transaksi, true));
+    }
+
+    private function buildPrintViewData(Request $request, Transaksi $transaksi, bool $isPublicCustomerView): array
+    {
         $transaksi->load(['pelanggan', 'user', 'detailTransaksi.layanan', 'pembayaran.user']);
 
         $sisa = round((float) $transaksi->sisa_tagihan_aktual, 2);
@@ -238,15 +249,16 @@ class TransaksiController extends Controller
             $qrisUrl = null;
         }
 
-        return view('transaksi.print', [
-            'transaksi'      => $transaksi,
-            'nominalQris'    => $nominalQris,
-            'qrisPayload'    => $qrisPayload,
-            'qrisUrl'        => $qrisUrl,
-            'isDemoQris'     => $isDemoQris,
-            'hasJumlahBayar' => $hasJumlahBayar,
-            'qrisAktif'      => $qrisAktif,
-        ]);
+        return [
+            'transaksi'            => $transaksi,
+            'nominalQris'          => $nominalQris,
+            'qrisPayload'          => $qrisPayload,
+            'qrisUrl'              => $qrisUrl,
+            'isDemoQris'           => $isDemoQris,
+            'hasJumlahBayar'       => $hasJumlahBayar,
+            'qrisAktif'            => $qrisAktif,
+            'isPublicCustomerView' => $isPublicCustomerView,
+        ];
     }
 
     /**
@@ -503,7 +515,10 @@ class TransaksiController extends Controller
         $totalTerbayar = (float) $transaksi->total_dibayar;
         $sisa = (float) $transaksi->sisa_tagihan_aktual;
         $status = $transaksi->status_pembayaran_label;
-        $notaUrl = route('transaksi.print', ['transaksi' => $transaksi->id_transaksi, 'jumlah_bayar' => $qris->amount]);
+        $notaUrl = URL::signedRoute('transaksi.public-nota', [
+            'transaksi' => $transaksi->id_transaksi,
+            'jumlah_bayar' => $qris->amount,
+        ]);
 
         return implode("\n", [
             '🧺 *KURA KURA LAUNDRY*',

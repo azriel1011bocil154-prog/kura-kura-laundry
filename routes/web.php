@@ -137,6 +137,13 @@ Route::middleware('auth')->group(function () {
 });
 
 // ==========================================================
+// NOTA & QRIS PELANGGAN — Publik via Signed URL (tanpa login)
+// ==========================================================
+Route::get('/nota/{transaksi}/qris', [TransaksiController::class, 'publicNota'])
+    ->middleware('signed')
+    ->name('transaksi.public-nota');
+
+// ==========================================================
 // QRIS WEBHOOK (MIDTRANS) — Publik, tanpa auth, tanpa CSRF
 // ==========================================================
 Route::post('/qris/callback', [PembayaranController::class, 'callbackQris'])

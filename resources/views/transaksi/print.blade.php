@@ -80,9 +80,13 @@
 @endphp
 
 <div class="receipt-toolbar no-print d-flex flex-wrap justify-content-between align-items-center gap-2 px-2">
-    <a href="{{ route('transaksi.show', $transaksi->id_transaksi) }}" class="btn btn-sm btn-outline-secondary">
-        <i class="bi bi-arrow-left me-1"></i>Kembali
-    </a>
+    @if(empty($isPublicCustomerView))
+        <a href="{{ route('transaksi.show', $transaksi->id_transaksi) }}" class="btn btn-sm btn-outline-secondary">
+            <i class="bi bi-arrow-left me-1"></i>Kembali
+        </a>
+    @else
+        <span class="small fw-semibold text-muted"><i class="bi bi-shield-check text-success me-1"></i>Nota Resmi Pelanggan</span>
+    @endif
     <div class="d-flex gap-2">
         <button type="button" id="btnDownloadNotaWa" class="btn btn-sm btn-success">
             <i class="bi bi-download me-1"></i>Download Nota (PNG untuk WA)

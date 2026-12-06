@@ -1211,4 +1211,29 @@ class QrisGatewayTest extends TestCase
         $this->assertDatabaseHas('qris_transaksi', ['order_id' => $oldQris->order_id, 'status' => QrisTransaksi::STATUS_EXPIRED]);
         $this->assertDatabaseHas('qris_transaksi', ['order_id' => $res->json('order_id'), 'status' => QrisTransaksi::STATUS_PENDING, 'amount' => 80000]);
     }
+
+    public function test_link_nota_qris_pelanggan_terbuka_tanpa_login_dan_menolak_link_palsu(): void
+    {
+        $user = $this->createUser();
+        $transaksi = $this->createTransaksiBelumBayar($user);
+        $qris = $this->buatQris($transaksi, $user, 'PUB-LINK', 30000);
+
+        // Pelanggan tanpa login dapat membuka signed URL langsung tanpa redirect ke /login
+        $signedUrl = \Illuminate\Support\Facades\URL::signedRoute('transaksi.public-nota', [
+            'transaksi' => $transaksi->id_transaksi,
+            'jumlah_bayar' => 30000,
+        ]);
+
+        $this->get($signedUrl)
+            ->assertOk()
+            ->assertSee('Nota Resmi Pelanggan')
+            ->assertSee('SCAN QRIS PEMBAYARAN')
+            ->assertSee('Nominal <strong>Rp 30.000</strong>', false)
+            ->assertSee($qris->qr_string, false)
+            ->assertDontSee('Kembali');
+
+        // Link tanpa signature (atau dipalsukan) ditolak 403
+        $this->get(route('transaksi.public-nota', ['transaksi' => $transaksi->id_transaksi, 'jumlah_bayar' => 30000]))
+            ->assertStatus(403);
+    }
 }

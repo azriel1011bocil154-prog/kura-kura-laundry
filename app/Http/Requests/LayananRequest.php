@@ -64,6 +64,8 @@ class LayananRequest extends FormRequest
             'perlu_cuci'     => ['required', 'boolean'],
             'perlu_setrika'  => ['required', 'boolean'],
             'status_aktif'   => ['required', 'boolean'],
+            'bahan_ids'      => ['nullable', 'array'],
+            'bahan_ids.*'    => ['integer', 'exists:bahan,id_bahan'],
         ];
     }
 

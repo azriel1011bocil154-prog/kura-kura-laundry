@@ -130,29 +130,41 @@ class StokService
 
         $detail->loadMissing(['layanan', 'transaksi']);
 
-        // 1. Aturan: Layanan Setrika Saja (perlu_cuci = false) tidak menggunakan bahan pencucian
-        if ($detail->layanan && !$detail->layanan->perlu_cuci) {
-            return [];
-        }
-
-        // 2. Aturan Anti-Dobel: Jangan kurangi stok dua kali apabila sudah pernah dikurangi untuk detail_transaksi ini
+        // 1. Aturan Anti-Dobel: Jangan kurangi stok dua kali apabila sudah pernah dikurangi untuk detail_transaksi ini
         if ($detail->stok_cuci_dikurangi || PemakaianBahan::where('id_detail', $detail->id_detail)->exists()) {
             return [];
         }
 
         $jumlahSiklus = max(1, $jumlahSiklus);
 
-        // 3. Ambil seluruh bahan yang aktif digunakan saat pencucian dan memiliki takaran tutup > 0
-        $bahanCuciList = Bahan::where('digunakan_saat_cuci', true)
-            ->where('jumlah_tutup_per_siklus', '>', 0)
-            ->lockForUpdate()
-            ->orderBy('id_bahan')
-            ->get();
+        // 2. Ambil daftar bahan sesuai konfigurasi layanan jika tabel layanan_bahan tersedia;
+        // fallback ke aturan lama (perlu_cuci + digunakan_saat_cuci) jika belum dimigrasi.
+        if (Schema::hasTable('layanan_bahan') && $detail->layanan) {
+            $bahanCuciList = $detail->layanan->bahan()
+                ->where('jumlah_tutup_per_siklus', '>', 0)
+                ->lockForUpdate()
+                ->orderBy('bahan.id_bahan')
+                ->get();
 
-        if ($bahanCuciList->isEmpty()) {
-            throw ValidationException::withMessages([
-                'stok' => 'Belum ada data bahan pencucian yang aktif di sistem. Silakan tambahkan atau aktifkan bahan pencucian terlebih dahulu di menu Manajemen Stok.',
-            ]);
+            if ($bahanCuciList->isEmpty()) {
+                return [];
+            }
+        } else {
+            if ($detail->layanan && !$detail->layanan->perlu_cuci) {
+                return [];
+            }
+
+            $bahanCuciList = Bahan::where('digunakan_saat_cuci', true)
+                ->where('jumlah_tutup_per_siklus', '>', 0)
+                ->lockForUpdate()
+                ->orderBy('id_bahan')
+                ->get();
+
+            if ($bahanCuciList->isEmpty()) {
+                throw ValidationException::withMessages([
+                    'stok' => 'Belum ada data bahan pencucian yang aktif di sistem. Silakan tambahkan atau aktifkan bahan pencucian terlebih dahulu di menu Manajemen Stok.',
+                ]);
+            }
         }
 
         // 4. Tahap Validasi Kecukupan Stok untuk SELURUH bahan sebelum memotong stok

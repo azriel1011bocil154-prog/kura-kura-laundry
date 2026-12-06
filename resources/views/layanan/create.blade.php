@@ -97,6 +97,34 @@
             <label class="form-check-label" for="status_aktif">Aktif di Form Transaksi</label>
         </div>
     </div>
+
+    <div class="col-12">
+        <label class="form-label fw-semibold d-block">Bahan yang Digunakan Layanan Ini</label>
+        @if(isset($bahanList) && $bahanList->isNotEmpty())
+            @php
+                $selectedBahanIds = old('bahan_ids');
+                if ($selectedBahanIds === null) {
+                    $selectedBahanIds = $bahanList->where('digunakan_saat_cuci', true)->pluck('id_bahan')->all();
+                }
+            @endphp
+            <div class="row g-2">
+                @foreach($bahanList as $bahan)
+                    <div class="col-12 col-md-6 col-lg-4">
+                        <label class="d-flex align-items-start gap-2 p-2 rounded border bg-light-subtle h-100" style="cursor: pointer;">
+                            <input class="form-check-input mt-1" type="checkbox" name="bahan_ids[]" value="{{ $bahan->id_bahan }}" @checked(in_array($bahan->id_bahan, $selectedBahanIds))>
+                            <div>
+                                <div class="fw-semibold small text-dark">{{ $bahan->nama_bahan }} <span class="badge bg-secondary-subtle text-secondary">{{ $bahan->kategori }}</span></div>
+                                <div class="text-muted" style="font-size: 0.74rem;">{{ $bahan->jumlah_tutup_formatted }} ({{ number_format($bahan->volume_per_siklus_ml, 0, ',', '.') }} ml/siklus)</div>
+                            </div>
+                        </label>
+                    </div>
+                @endforeach
+            </div>
+            <div class="form-text mt-1">Centang bahan yang stoknya dipotong otomatis untuk layanan ini. Untuk layanan Setrika Saja, kosongkan jika tidak memakai deterjen/pewangi.</div>
+        @else
+            <div class="text-muted small">Belum ada data bahan di Manajemen Stok.</div>
+        @endif
+    </div>
 </div>
 
 @push('scripts')

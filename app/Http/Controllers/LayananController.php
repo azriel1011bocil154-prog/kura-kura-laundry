@@ -3,9 +3,11 @@
 namespace App\Http\Controllers;
 
 use App\Http\Requests\LayananRequest;
+use App\Models\Bahan;
 use App\Models\Layanan;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\View\View;
@@ -19,6 +21,7 @@ class LayananController extends Controller
         $status = (string) $request->query('status_aktif', '');
 
         $layananList = Layanan::query()
+            ->when(Schema::hasTable('layanan_bahan'), fn ($q) => $q->with('bahan'))
             ->when($search !== '', function ($query) use ($search) {
                 $query->where(function ($sub) use ($search) {
                     $sub->where('nama_layanan', 'like', "%{$search}%")
@@ -58,16 +61,23 @@ class LayananController extends Controller
 
     public function create(): View
     {
+        $bahanList = Schema::hasTable('bahan') ? Bahan::orderBy('nama_bahan')->get() : collect();
+
         return view('layanan.create', [
             'pageTitle'           => 'Tambah Layanan Baru',
             'pageSubtitle'        => 'Tentukan nama layanan, satuan (Kg/Pcs/Set), durasi estimasi, dan harga.',
             'kategoriSuggestions' => Layanan::KATEGORI_SUGGESTIONS,
+            'bahanList'           => $bahanList,
         ]);
     }
 
     public function store(LayananRequest $request): RedirectResponse
     {
-        $layanan = Layanan::create($request->validated());
+        $layanan = Layanan::create(Arr::except($request->validated(), ['bahan_ids']));
+
+        if (Schema::hasTable('layanan_bahan')) {
+            $layanan->bahan()->sync($request->input('bahan_ids', []));
+        }
 
         return redirect()
             ->route('layanan.index')
@@ -76,6 +86,10 @@ class LayananController extends Controller
 
     public function show(Layanan $layanan): View
     {
+        if (Schema::hasTable('layanan_bahan')) {
+            $layanan->load('bahan');
+        }
+
         return view('layanan.show', [
             'pageTitle'      => 'Detail Layanan',
             'pageSubtitle'   => 'Rincian spesifikasi layanan dan durasi estimasi.',
@@ -86,17 +100,27 @@ class LayananController extends Controller
 
     public function edit(Layanan $layanan): View
     {
+        if (Schema::hasTable('layanan_bahan')) {
+            $layanan->load('bahan');
+        }
+        $bahanList = Schema::hasTable('bahan') ? Bahan::orderBy('nama_bahan')->get() : collect();
+
         return view('layanan.edit', [
             'pageTitle'           => 'Edit Layanan & Harga',
             'pageSubtitle'        => 'Perbarui harga, durasi estimasi, atau tahapan proses layanan.',
             'layanan'             => $layanan,
             'kategoriSuggestions' => Layanan::KATEGORI_SUGGESTIONS,
+            'bahanList'           => $bahanList,
         ]);
     }
 
     public function update(LayananRequest $request, Layanan $layanan): RedirectResponse
     {
-        $layanan->update($request->validated());
+        $layanan->update(Arr::except($request->validated(), ['bahan_ids']));
+
+        if (Schema::hasTable('layanan_bahan')) {
+            $layanan->bahan()->sync($request->input('bahan_ids', []));
+        }
 
         return redirect()
             ->route('layanan.index')

@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Bahan extends Model
@@ -62,6 +63,12 @@ class Bahan extends Model
         return $this->hasMany(PemakaianBahan::class, 'id_bahan', 'id_bahan')
             ->orderByDesc('waktu_pemakaian')
             ->orderByDesc('id_pemakaian');
+    }
+
+    public function layanan(): BelongsToMany
+    {
+        return $this->belongsToMany(Layanan::class, 'layanan_bahan', 'id_bahan', 'id_layanan')
+            ->withTimestamps();
     }
 
     /**

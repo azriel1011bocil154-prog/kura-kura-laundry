@@ -140,6 +140,15 @@
                                     <span class="badge bg-warning-subtle text-dark">Setrika</span>
                                 @endif
                             </div>
+                            @if($item->relationLoaded('bahan'))
+                                <div class="text-muted mt-1" style="font-size: 0.72rem;">
+                                    @if($item->bahan->isNotEmpty())
+                                        <i class="bi bi-droplet-half me-1"></i>{{ $item->bahan->pluck('nama_bahan')->implode(', ') }}
+                                    @else
+                                        <span class="text-secondary">Tanpa bahan</span>
+                                    @endif
+                                </div>
+                            @endif
                         </td>
                         <td class="text-end fw-bold text-purple">
                             {{ $item->harga_formatted }}<span class="text-muted fw-normal small">/{{ strtolower($item->satuan) }}</span>

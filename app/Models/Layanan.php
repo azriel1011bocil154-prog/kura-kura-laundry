@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Facades\Schema;
 
@@ -86,6 +87,12 @@ class Layanan extends Model
         }
 
         return null;
+    }
+
+    public function bahan(): BelongsToMany
+    {
+        return $this->belongsToMany(Bahan::class, 'layanan_bahan', 'id_layanan', 'id_bahan')
+            ->withTimestamps();
     }
 
     public function isUsedInTransaksi(): bool

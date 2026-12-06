@@ -82,9 +82,13 @@ class PesananService
                 ]);
             }
 
-            // Pengurangan Stok Bahan Otomatis Saat Masuk Proses Pencucian ('Dicuci')
+            // Pengurangan Stok Bahan Otomatis saat masuk proses Dicuci (atau Disetrika untuk layanan Setrika Saja jika memiliki bahan)
             $ringkasanBahanTerpakai = '';
-            if ($statusBaru === DetailTransaksi::STATUS_DICUCI && $this->stokService) {
+            $harusKurangiStok = $this->stokService && (
+                $statusBaru === DetailTransaksi::STATUS_DICUCI
+                || ($statusBaru === DetailTransaksi::STATUS_DISETRIKA && $detail->layanan && !$detail->layanan->perlu_cuci)
+            );
+            if ($harusKurangiStok) {
                 $jumlahSiklusValid = max(1, $jumlahSiklus);
                 $pemakaianList = $this->stokService->gunakanBahanUntukPencucian(
                     detail: $detail,

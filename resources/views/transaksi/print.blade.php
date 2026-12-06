@@ -145,6 +145,24 @@
             <span class="text-muted">Sudah Dibayar</span>
             <span class="text-success fw-semibold">{{ $transaksi->total_dibayar_formatted }}</span>
         </div>
+
+        @if($transaksi->pembayaran->count() > 1 || ($transaksi->pembayaran->count() == 1 && $transaksi->pembayaran->first()->keterangan))
+            <div class="dashed-line"></div>
+            <div class="small fw-bold text-uppercase text-muted mb-1" style="font-size: 0.72rem;">Rincian Pembayaran</div>
+            @foreach($transaksi->pembayaran as $byr)
+                <div class="item-row small">
+                    <div class="d-flex justify-content-between">
+                        <span>{{ $byr->keterangan ?? ($loop->first ? 'Pembayaran Awal' : 'Pelunasan') }} <span class="badge bg-secondary-subtle text-secondary" style="font-size: 0.65rem;">{{ $byr->metode_pembayaran }}</span></span>
+                        <span class="fw-semibold">{{ $byr->jumlah_bayar_formatted }}</span>
+                    </div>
+                    <div class="d-flex justify-content-between text-muted" style="font-size: 0.7rem;">
+                        <span>{{ $byr->kode_pembayaran }} • {{ $byr->tanggal_bayar?->format('d/m/Y H:i') }}</span>
+                        <span>{{ $byr->user->name ?? '-' }}</span>
+                    </div>
+                </div>
+            @endforeach
+        @endif
+
         <div class="d-flex justify-content-between small mb-2">
             <span class="text-muted">Sisa Tagihan</span>
             <span class="fw-bold {{ $sisaAktual > 0 ? 'text-danger' : 'text-secondary' }}">{{ $transaksi->sisa_tagihan_formatted }}</span>

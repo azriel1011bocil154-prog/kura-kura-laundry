@@ -50,7 +50,7 @@ return [
         'timeout'      => (int) env('FONNTE_TIMEOUT', 15),
     ],
 
-    /*
+    /* 
     |--------------------------------------------------------------------------
     | Midtrans Payment Gateway Configuration (QRIS Dinamis)
     |--------------------------------------------------------------------------
@@ -58,7 +58,7 @@ return [
     | MIDTRANS_MERCHANT_ID=isi_merchant_id_anda
     | MIDTRANS_CLIENT_KEY=isi_client_key_anda
     | MIDTRANS_SERVER_KEY=isi_server_key_anda
-    | MIDTRANS_IS_PRODUCTION=false
+    | MIDTRANS_IS_PRODUCTION=false (otomatis terdeteksi dari awalan server key: SB- = sandbox)
     | MIDTRANS_TIMEOUT=30
     | MIDTRANS_BASE_URL= (opsional, untuk pengujian dengan gateway tiruan)
     */
@@ -66,10 +66,14 @@ return [
         'merchant_id'    => env('MIDTRANS_MERCHANT_ID', ''),
         'client_key'     => env('MIDTRANS_CLIENT_KEY', ''),
         'server_key'     => env('MIDTRANS_SERVER_KEY', ''),
-        'is_production'  => env('MIDTRANS_IS_PRODUCTION', false),
-        'base_url'       => env('MIDTRANS_BASE_URL') ?: (env('MIDTRANS_IS_PRODUCTION', false)
-            ? 'https://api.midtrans.com'
-            : 'https://api.sandbox.midtrans.com'),
+        'is_production'  => env('MIDTRANS_IS_PRODUCTION', null) === true ? true : (
+                                (str_starts_with(env('MIDTRANS_SERVER_KEY', ''), 'SB-') ? false : true)
+                            ),
+        'base_url'       => env('MIDTRANS_BASE_URL') ?: (
+                                (str_starts_with(env('MIDTRANS_SERVER_KEY', ''), 'SB-') || (env('MIDTRANS_IS_PRODUCTION', false) === false))
+                                    ? 'https://api.sandbox.midtrans.com'
+                                    : 'https://api.midtrans.com'
+                            ),
         'timeout'        => (int) env('MIDTRANS_TIMEOUT', 30),
     ],
 

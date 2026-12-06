@@ -64,9 +64,15 @@
             <span class="fw-semibold">{{ $pembayaran->metode_pembayaran }}</span>
         </div>
         <div class="dashed-line"></div>
-        <div class="d-flex justify-content-between align-items-center mb-1">
+        <div class="d-flex justify-content-between mb-1">
             <span class="text-muted">Nominal Dibayar</span>
             <span class="fw-bold fs-5 text-success">{{ $pembayaran->jumlah_bayar_formatted }}</span>
+        </div>
+        <div class="d-flex justify-content-between mb-1">
+            <span class="text-muted">Jenis Pembayaran</span>
+            <span class="fw-semibold badge bg-{{ ($pembayaran->keterangan && str_contains($pembayaran->keterangan, 'DP')) ? 'warning' : 'success' }} text-white px-2 py-1" style="font-size: 0.75rem;">
+                {{ $pembayaran->keterangan ?: ($transaksi->pembayaran->first()->id_pembayaran == $pembayaran->id_pembayaran ? 'DP / Pembayaran Awal' : 'Pelunasan') }}
+            </span>
         </div>
         <div class="d-flex justify-content-between mb-1">
             <span class="text-muted">Sisa Tagihan Nota</span>

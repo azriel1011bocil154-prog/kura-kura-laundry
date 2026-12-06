@@ -28,7 +28,7 @@
     </div>
 
     <div class="d-flex flex-wrap gap-2">
-        <a id="linkPrintNotaQris" href="{{ route('transaksi.print', $transaksi->id_transaksi) }}{{ session()->has('qris_amount') ? '?jumlah_bayar=' . urlencode((string) session('qris_amount')) : '' }}" target="_blank" class="btn btn-success">
+        <a id="linkPrintNotaQris" href="{{ route('transaksi.print', $transaksi->id_transaksi) }}{{ $lockedQrisAmount !== null ? '?jumlah_bayar=' . urlencode((string) $lockedQrisAmount) : '' }}" target="_blank" class="btn btn-success">
             <i class="bi bi-whatsapp"></i>
             <span>Cetak / Download Nota &amp; QRIS (WA)</span>
         </a>
@@ -362,8 +362,8 @@
                                             </div>
                                             <div class="modal-body p-4">
                                                 <div class="d-flex justify-content-between rounded-3 bg-light p-3 mb-3"><span class="text-muted">Nominal QRIS</span><strong class="text-success" id="modalQrisNominal">-</strong></div>
-                                                <label for="alasanKonfirmasiQris" class="form-label fw-semibold">Catatan kasir <span class="text-danger">*</span></label>
-                                                <textarea id="alasanKonfirmasiQris" class="form-control" rows="2" minlength="8" maxlength="300" placeholder="Contoh: pembayaran terlihat masuk di mutasi QRIS" required></textarea>
+                                                <label for="alasanKonfirmasiQris" class="form-label fw-semibold">Catatan kasir <span class="text-muted fw-normal small">(opsional)</span></label>
+                                                <textarea id="alasanKonfirmasiQris" class="form-control" rows="2" maxlength="300" placeholder="Opsional — contoh: dana sudah masuk ke mutasi QRIS"></textarea>
                                                 <div class="form-text">Pembayaran akan dicatat ke riwayat nota dan sisa tagihan dihitung ulang. Pastikan dana benar-benar diterima.</div>
                                                 <div id="errorKonfirmasiQris" class="alert alert-danger small mt-3 mb-0 d-none"></div>
                                             </div>
@@ -463,10 +463,11 @@ document.addEventListener('DOMContentLoaded', function () {
     const typeChoice = document.getElementById('paymentTypeChoice');
     const initialQrisAmount = @json(session('qris_amount'));
 
-    function updatePrintNominal() {
-        if (!linkPrint || !inputNominal.value) return;
+    function updatePrintNominal(overrideAmount = null) {
+        const targetAmount = overrideAmount !== null ? overrideAmount : inputNominal.value;
+        if (!linkPrint || !targetAmount) return;
         const printUrl = new URL(linkPrint.href, window.location.origin);
-        printUrl.searchParams.set('jumlah_bayar', inputNominal.value);
+        printUrl.searchParams.set('jumlah_bayar', targetAmount);
         linkPrint.href = printUrl.toString();
     }
 
@@ -477,11 +478,12 @@ document.addEventListener('DOMContentLoaded', function () {
             : 'Simpan Pembayaran';
         submitBayar.classList.toggle('btn-success', isQris);
         submitBayar.classList.toggle('btn-purple', !isQris);
+        if (!paymentModeLocked) {
+            submitBayar.disabled = isQris && Boolean(typeChoice) && !paymentTypeLocked;
+        }
     }
 
     let paymentTypeLocked = false;
-    // Bayar Nanti harus lewat tombol OK; cegah submit QRIS/tunai sebelum tipe dikonfirmasi.
-    if (typeChoice && !paymentModeLocked) submitBayar.disabled = true;
     selectMetode.addEventListener('change', syncMetodeBayar);
     syncMetodeBayar();
 
@@ -494,6 +496,8 @@ document.addEventListener('DOMContentLoaded', function () {
                 if (notice) { notice.className = 'alert alert-danger small mt-2'; notice.textContent = mode === 'dp' ? 'Nominal DP harus lebih dari 0 dan kurang dari sisa tagihan.' : 'Nominal pelunasan tidak valid.'; }
                 return;
             }
+            const notice = document.getElementById('qrisFlowNotice');
+            if (notice) { notice.className = 'd-none small mt-2'; notice.textContent = ''; }
             inputNominal.readOnly = true;
             paymentTypeLocked = true;
             if (typeChoice) typeChoice.classList.add('d-none');
@@ -502,7 +506,7 @@ document.addEventListener('DOMContentLoaded', function () {
             syncMetodeBayar();
             const keteranganBayar = document.getElementById('inputKeteranganBayar');
             if (keteranganBayar) keteranganBayar.value = mode === 'dp' ? 'DP awal' : 'Lunas';
-            updatePrintNominal();
+            updatePrintNominal(amount);
             document.getElementById('qrisGatewayArea')?.classList.remove('d-none');
             generateQris(amount);
         });
@@ -512,7 +516,6 @@ document.addEventListener('DOMContentLoaded', function () {
         if (selectMetode.value === 'QRIS') {
             event.preventDefault();
             updatePrintNominal();
-            // Trigger QRIS generation via the new unified flow
             const nominal = parseFloat(inputNominal.value);
             if (nominal > 0) {
                 generateQris(nominal);
@@ -538,15 +541,12 @@ document.addEventListener('DOMContentLoaded', function () {
         updatePrintNominal();
     }));
 
-    inputNominal.addEventListener('input', updatePrintNominal);
-});
+    inputNominal.addEventListener('input', () => updatePrintNominal());
 
 // ==========================================================
 // QRIS Dinamis via Midtrans Gateway — Auto-generate on select
 // ==========================================================
-(function () {
     const transaksiId = {{ $transaksi->id_transaksi }};
-    const sisaAktual = {{ round($sisaAktual, 2) }};
     const urlGenerate = '{{ route('transaksi.qris.generate', $transaksi->id_transaksi) }}';
     const urlStatus = '{{ route('transaksi.qris.status', $transaksi->id_transaksi) }}';
     const urlManualConfirm = '{{ route('transaksi.qris.manual-confirm', $transaksi->id_transaksi) }}';
@@ -571,7 +571,6 @@ document.addEventListener('DOMContentLoaded', function () {
     const confirmErrorEl = document.getElementById('errorKonfirmasiQris');
     const whatsappBtnDiv = document.getElementById('qrisWhatsAppBtn');
     const btnWhatsApp = document.getElementById('btnKirimWaQris');
-    const gatewayConfigured = @json((bool) config('services.midtrans.server_key'));
 
     let pollingTimer = null;
     let currentOrderId = null;
@@ -735,6 +734,7 @@ document.addEventListener('DOMContentLoaded', function () {
             if (lockedChoice) lockedChoice.classList.add('d-none');
             const visibleAmount = document.getElementById('inputJumlahBayar');
             if (visibleAmount) { visibleAmount.value = data.amount; visibleAmount.readOnly = true; }
+            updatePrintNominal(data.amount);
             const amountConfirmation = document.getElementById('modalQrisNominal');
             if (amountConfirmation) amountConfirmation.textContent = formatRupiah(data.amount);
             qrCodeContainer.innerHTML = '';
@@ -818,7 +818,6 @@ document.addEventListener('DOMContentLoaded', function () {
     }
 
     // Auto-generate QRIS saat pilih metode QRIS
-    const selectMetode = document.getElementById('selectMetodeBayar');
     // Jika sudah ada nominal di session (dari redirect), generate otomatis
     const nominalAwal = @json(session('qris_amount'));
     if (nominalAwal !== null) {
@@ -843,11 +842,6 @@ document.addEventListener('DOMContentLoaded', function () {
         });
         btnConfirmQris.addEventListener('click', async function () {
             const reason = reasonConfirmEl?.value.trim() || '';
-            if (reason.length < 8) {
-                confirmErrorEl.textContent = 'Tulis catatan singkat (minimal 8 karakter) agar konfirmasi tercatat.';
-                confirmErrorEl.classList.remove('d-none');
-                return;
-            }
             btnConfirmQris.disabled = true;
             btnConfirmQris.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Menyimpan pembayaran...';
             try {
@@ -895,7 +889,7 @@ document.addEventListener('DOMContentLoaded', function () {
             });
         });
     }
-})();
+});
 </script>
 @endpush
 @endif

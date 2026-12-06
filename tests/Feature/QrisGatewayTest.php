@@ -438,7 +438,7 @@ class QrisGatewayTest extends TestCase
         $this->assertDatabaseCount('pembayaran', 1);
     }
 
-    public function test_konfirmasi_qris_wajib_menyertakan_alasan_audit(): void
+    public function test_konfirmasi_qris_tanpa_catatan_tetap_berhasil_karena_opsional(): void
     {
         $user = $this->createUser();
         $transaksi = $this->createTransaksiBelumBayar($user);
@@ -450,8 +450,13 @@ class QrisGatewayTest extends TestCase
                 'confirmed' => true,
             ]);
 
-        $response->assertUnprocessable()->assertJsonValidationErrors('reason');
-        $this->assertDatabaseCount('pembayaran', 0);
+        $response->assertOk()->assertJson(['success' => true]);
+        $this->assertDatabaseHas('qris_transaksi', ['order_id' => $qris->order_id, 'status' => QrisTransaksi::STATUS_PAID]);
+        $this->assertDatabaseHas('pembayaran', [
+            'id_transaksi' => $transaksi->id_transaksi,
+            'jumlah_bayar' => 30000,
+            'keterangan' => 'Konfirmasi kasir QRIS (dana diterima)',
+        ]);
     }
 
     public function test_manual_confirm_menolak_order_id_qris_milik_transaksi_lain(): void
@@ -715,6 +720,10 @@ class QrisGatewayTest extends TestCase
             ->get(route('transaksi.print', $transaksi->id_transaksi));
 
         $response->assertOk()
+            ->assertSee('Tagihan QRIS Saat Ini')
+            ->assertSee('Rp 4.000')
+            ->assertSee('Sisa Setelah QRIS Ini')
+            ->assertSee('Rp 76.000')
             ->assertSee('SCAN QRIS PEMBAYARAN')
             ->assertSee('Nominal <strong>Rp 4.000</strong>', false)
             ->assertSee($qris->qr_string, false);

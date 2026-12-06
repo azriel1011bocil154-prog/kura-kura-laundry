@@ -168,6 +168,17 @@
             <span class="fw-bold {{ $sisaAktual > 0 ? 'text-danger' : 'text-secondary' }}">{{ $transaksi->sisa_tagihan_formatted }}</span>
         </div>
 
+        @if(($hasJumlahBayar || $qrisAktif) && $nominalQris > 0 && $nominalQris < $sisaAktual)
+            <div class="d-flex justify-content-between small mb-1">
+                <span class="text-muted">Tagihan QRIS Saat Ini</span>
+                <span class="fw-bold" style="color: #861E75;">Rp {{ number_format($nominalQris, 0, ',', '.') }}</span>
+            </div>
+            <div class="d-flex justify-content-between small mb-2">
+                <span class="text-muted">Sisa Setelah QRIS Ini</span>
+                <span class="fw-semibold text-dark">Rp {{ number_format(max(0, $sisaAktual - $nominalQris), 0, ',', '.') }}</span>
+            </div>
+        @endif
+
         <div class="d-flex justify-content-between align-items-center bg-light p-2 rounded small">
             <span class="text-muted">Status Pembayaran</span>
             <span class="badge bg-{{ $transaksi->status_pembayaran_badge_color }}">{{ strtoupper($transaksi->status_pembayaran) }}</span>

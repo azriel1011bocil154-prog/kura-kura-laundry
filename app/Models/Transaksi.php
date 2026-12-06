@@ -198,6 +198,11 @@ class Transaksi extends Model
         return 'Rp ' . number_format($this->sisa_tagihan_aktual, 0, ',', '.');
     }
 
+    public function getSisaTagihanAktualFormattedAttribute(): string
+    {
+        return $this->sisa_tagihan_formatted;
+    }
+
     public function getStatusPengerjaanLabelAttribute(): string
     {
         return $this->attributes['status_pesanan'] ?: 'Diterima';

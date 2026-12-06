@@ -529,10 +529,8 @@ class TransaksiController extends Controller
         $validated = $request->validate([
             'order_id' => ['required', 'string'],
             'confirmed' => ['required', 'accepted'],
-            'reason' => ['required', 'string', 'min:8', 'max:300'],
+            'reason' => ['nullable', 'string', 'max:300'],
         ], [
-            'reason.required' => 'Catatan konfirmasi kasir wajib diisi.',
-            'reason.min' => 'Catatan minimal 8 karakter.',
             'reason.max' => 'Catatan maksimal 300 karakter.',
         ]);
 
@@ -549,15 +547,21 @@ class TransaksiController extends Controller
                     return $lockedQris->pembayaran;
                 }
 
+                $previousStatus = $lockedQris->status;
+                $reason = trim((string) ($validated['reason'] ?? ''));
+                $keterangan = $reason !== ''
+                    ? 'Konfirmasi kasir QRIS: ' . $reason
+                    : 'Konfirmasi kasir QRIS (dana diterima)';
+
                 // Tindakan ini adalah override kasir yang eksplisit, bukan verifikasi gateway.
-                // Pembayaran dicatat lewat service bersama dan alasan disimpan untuk audit.
+                // Pembayaran dicatat lewat service bersama dan catatan opsional disimpan untuk audit.
                 $pembayaran = app(\App\Services\PembayaranService::class)->catatPembayaran(
                     $transaksi,
                     [
                         'jumlah_bayar' => (float) $lockedQris->amount,
                         'metode_pembayaran' => Pembayaran::METODE_QRIS,
                         'tanggal_bayar' => now()->toDateTimeString(),
-                        'keterangan' => 'Konfirmasi kasir QRIS: ' . trim($validated['reason']),
+                        'keterangan' => $keterangan,
                     ],
                     (int) $request->user()->id
                 );
@@ -569,8 +573,8 @@ class TransaksiController extends Controller
                     'manual_override' => [
                         'confirmed_by' => (int) $request->user()->id,
                         'confirmed_at' => now()->toIso8601String(),
-                        'reason' => trim($validated['reason']),
-                        'gateway_status_at_confirmation' => $lockedQris->status,
+                        'reason' => $reason !== '' ? $reason : null,
+                        'gateway_status_at_confirmation' => $previousStatus,
                     ],
                 ]);
                 $lockedQris->save();

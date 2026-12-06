@@ -14,12 +14,6 @@ return new class extends Migration
                   ->on('transaksi')
                   ->onDelete('cascade')
                   ->onUpdate('cascade');
-
-            $table->foreign('id_layanan')
-                  ->references('id_layanan')
-                  ->on('layanan')
-                  ->onDelete('set null')
-                  ->onUpdate('cascade');
         });
     }
 
@@ -27,7 +21,6 @@ return new class extends Migration
     {
         Schema::table('detail_transaksi', function (Blueprint $table) {
             $table->dropForeign(['id_transaksi']);
-            $table->dropForeign(['id_layanan']);
         });
     }
 };

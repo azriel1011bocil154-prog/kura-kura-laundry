@@ -1232,6 +1232,18 @@ class QrisGatewayTest extends TestCase
             ->assertSee($qris->qr_string, false)
             ->assertDontSee('Kembali');
 
+        // Simulasi HTTPS di belakang reverse proxy Railway (X-Forwarded-Proto: https)
+        \Illuminate\Support\Facades\URL::forceScheme('https');
+        $httpsSignedUrl = \Illuminate\Support\Facades\URL::signedRoute('transaksi.public-nota', [
+            'transaksi' => $transaksi->id_transaksi,
+            'jumlah_bayar' => 30000,
+        ]);
+        \Illuminate\Support\Facades\URL::forceScheme(null);
+
+        $this->withHeaders(['X-Forwarded-Proto' => 'https'])
+            ->get(str_replace('https://', 'http://', $httpsSignedUrl))
+            ->assertOk();
+
         // Link tanpa signature (atau dipalsukan) ditolak 403
         $this->get(route('transaksi.public-nota', ['transaksi' => $transaksi->id_transaksi, 'jumlah_bayar' => 30000]))
             ->assertStatus(403);

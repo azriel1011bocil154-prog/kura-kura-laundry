@@ -12,6 +12,9 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
+        // Percayai reverse proxy Railway (X-Forwarded-Proto/Host) agar signed URL HTTPS valid
+        $middleware->trustProxies(at: '*');
+
         // Mendaftarkan alias middleware 'role' untuk pembatasan hak akses Owner & Admin
         $middleware->alias([
             'role' => RoleMiddleware::class,

@@ -8,7 +8,8 @@
     $qrisPending = $qrisTerakhir?->status === 'pending';
     $lockedQrisAmount = session('qris_amount', $qrisPending ? $qrisTerakhir?->amount : null);
     $paymentModeLocked = session()->has('qris_amount') || $qrisPending || $qrisTerakhir?->status === 'paid';
-    $paymentModeLabel = $isDp ? 'DP awal' : ($lockedQrisAmount !== null && (float) $lockedQrisAmount < (float) $sisaAktual ? 'DP awal' : 'Lunas');
+    $qrisAmountForDisplay = $lockedQrisAmount ?? $qrisTerakhir?->amount;
+    $paymentModeLabel = $qrisAmountForDisplay !== null && (float) $qrisAmountForDisplay < (float) $sisaAktual ? 'DP awal' : 'Lunas';
 @endphp
 
 <!-- Header Bar Terpadu -->

@@ -162,6 +162,7 @@ class TransaksiController extends Controller
         }
 
         $transaksi->load($relations);
+        $qrisTerakhir = $transaksi->qrisTransaksi()->whereIn('status', [QrisTransaksi::STATUS_PENDING, QrisTransaksi::STATUS_PAID])->orderByDesc('id_qris')->first();
 
         $bahanCuciAktif = Schema::hasTable('bahan')
             ? Bahan::where('digunakan_saat_cuci', true)->where('jumlah_tutup_per_siklus', '>', 0)->orderBy('id_bahan')->get()
@@ -173,6 +174,7 @@ class TransaksiController extends Controller
             'transaksi'      => $transaksi,
             'pesanan'        => $transaksi,
             'bahanCuciAktif' => $bahanCuciAktif,
+            'qrisTerakhir'   => $qrisTerakhir,
         ]);
     }
 
@@ -390,14 +392,9 @@ class TransaksiController extends Controller
             ]);
         }
 
-        // QR sudah lewat masa berlaku tapi belum ada webhook:
-        // tutup lokal, lalu tanya sekali ke gateway (siapa tahu pembayaran masuk tepat sebelum expired).
-        if ($qris->status === QrisTransaksi::STATUS_PENDING
-            && $qris->expires_at !== null
-            && $qris->expires_at->isPast()) {
-            $qris->status = QrisTransaksi::STATUS_EXPIRED;
-            $qris->save();
-
+        // Polling mengecek gateway selama QR masih pending, bukan hanya setelah kadaluarsa.
+        // Dengan demikian settlement tercatat meski webhook Midtrans terlambat.
+        if ($qris->status === QrisTransaksi::STATUS_PENDING) {
             $qris = $midtransQrisService->checkStatus($qris);
         }
 
@@ -427,8 +424,13 @@ class TransaksiController extends Controller
             return response()->json(['success' => false, 'message' => 'QRIS tidak ditemukan.'], 404);
         }
 
-        if ($qris->status !== QrisTransaksi::STATUS_PAID) {
-            return response()->json(['success' => false, 'message' => 'QRIS belum dibayar.'], 400);
+        $midtrans = app(MidtransQrisService::class);
+        if ($qris->status === QrisTransaksi::STATUS_PENDING) {
+            $qris = $midtrans->checkStatus($qris);
+        }
+        if (! in_array($qris->status, [QrisTransaksi::STATUS_PENDING, QrisTransaksi::STATUS_PAID], true)
+            || ($qris->status === QrisTransaksi::STATUS_PENDING && $qris->expires_at?->isPast())) {
+            return response()->json(['success' => false, 'message' => 'QRIS sudah kedaluwarsa atau tidak aktif. Buat QRIS baru.'], 422);
         }
 
         $pelanggan = $transaksi->pelanggan;
@@ -441,49 +443,42 @@ class TransaksiController extends Controller
         // Format nomor ke format internasional (62xxx)
         $phone = $this->formatPhoneNumber($noTelepon);
 
-        // Generate URL nota untuk dikirim
-        $notaUrl = route('transaksi.print', ['transaksi' => $transaksi->id_transaksi, 'jumlah_bayar' => $qris->amount]);
-
-        // Kirim gambar QRIS via Fonnte
-        $qrImageUrl = $qris->qr_url ?: null;
+        $qrImageUrl = $qris->qr_url ?: ($qris->qr_string
+            ? 'https://api.qrserver.com/v1/create-qr-code/?size=400x400&data=' . rawurlencode($qris->qr_string)
+            : null);
         $caption = $this->buildWhatsAppCaption($transaksi, $qris);
+        $fonnteToken = trim((string) config('services.fonnte.token'));
+        $fonnteUrl = trim((string) config('services.fonnte.url', 'https://api.fonnte.com/send'));
+
+        if ((bool) config('services.fonnte.sandbox_mode', true)) {
+            return response()->json(['success' => true, 'simulated' => true, 'message' => 'Mode sandbox aktif; pesan dan lampiran QRIS tidak dikirim ke WhatsApp asli.']);
+        }
+        if ($fonnteToken === '') {
+            return response()->json(['success' => false, 'message' => 'FONNTE_TOKEN belum dikonfigurasi.'], 503);
+        }
+        if (! $qrImageUrl || ! filter_var($qrImageUrl, FILTER_VALIDATE_URL) || ! str_starts_with($qrImageUrl, 'https://')) {
+            return response()->json(['success' => false, 'message' => 'URL gambar QRIS HTTPS tidak tersedia atau tidak valid.'], 422);
+        }
 
         try {
-            $fonnteToken = config('services.fonnte.token') ?? env('FONNTE_TOKEN');
-            $fonnteUrl = config('services.fonnte.url') ?? env('FONNTE_API_URL', 'https://api.fonnte.com/send');
-
-            if (! $fonnteToken) {
-                return response()->json(['success' => false, 'message' => 'Fonnte token tidak dikonfigurasi.'], 500);
-            }
-
             $payload = [
                 'target' => $phone,
                 'message' => $caption,
+                'url' => $qrImageUrl,
+                'filename' => 'QRIS-' . $transaksi->no_nota . '.png',
+                'countryCode' => '62',
             ];
-
-            if ($qrImageUrl) {
-                $payload['url'] = $qrImageUrl;
-                $payload['filename'] = 'QRIS-' . $transaksi->no_nota . '.png';
+            $response = Http::withHeaders(['Authorization' => $fonnteToken])
+                ->asForm()->timeout(max(5, (int) config('services.fonnte.timeout', 15)))
+                ->post($fonnteUrl, $payload);
+            $data = $response->json();
+            if ($response->successful() && is_array($data) && ! empty($data['status'])) {
+                return response()->json(['success' => true, 'message' => 'Ringkasan nota dan gambar QRIS berhasil diterima Fonnte untuk dikirim.']);
             }
-
-            $response = Http::withHeaders([
-                'Authorization' => $fonnteToken,
-            ])->timeout(15)->post($fonnteUrl, $payload);
-
-            if ($response->successful()) {
-                $data = $response->json();
-                if (isset($data['status']) && $data['status'] === true) {
-                    return response()->json(['success' => true, 'message' => 'Berhasil dikirim ke WhatsApp.']);
-                }
-            }
-
-            return response()->json([
-                'success' => false,
-                'message' => 'Gagal kirim WA: ' . ($response->json()['reason'] ?? $response->body()),
-            ], 500);
-
-        } catch (\Exception $e) {
-            return response()->json(['success' => false, 'message' => 'Error: ' . $e->getMessage()], 500);
+            return response()->json(['success' => false, 'message' => 'Fonnte menolak pengiriman (HTTP ' . $response->status() . '): ' . (is_array($data) ? ($data['reason'] ?? 'status tidak sukses') : 'respons bukan JSON')], 502);
+        } catch (\Throwable $e) {
+            report($e);
+            return response()->json(['success' => false, 'message' => 'Koneksi ke Fonnte gagal. Periksa konfigurasi jaringan dan coba lagi.'], 502);
         }
     }
 
@@ -500,25 +495,30 @@ class TransaksiController extends Controller
 
     private function buildWhatsAppCaption(Transaksi $transaksi, QrisTransaksi $qris): string
     {
-        $lines = [];
-        $lines[] = "🧺 *KURA KURA LAUNDRY*";
-        $lines[] = "━━━━━━━━━━━━━━━━━━";
-        $lines[] = "📋 *Nota:* {$transaksi->no_nota}";
-        $lines[] = "👤 *Pelanggan:* {$transaksi->pelanggan->nama}";
-        $lines[] = "📅 *Tanggal:* " . $transaksi->tanggal_transaksi?->format('d/m/Y H:i');
-        $lines[] = "━━━━━━━━━━━━━━━━━━";
-        $lines[] = "💰 *PEMBAYARAN LUNAS*";
-        $lines[] = "💵 Nominal: Rp " . number_format($qris->amount, 0, ',', '.');
-        $lines[] = "📱 Metode: QRIS";
-        $lines[] = "✅ Status: *SUDAH DIBAYAR*";
-        $lines[] = "⏰ Waktu: " . ($qris->paid_at?->format('d/m/Y H:i') ?? 'baru saja');
-        $lines[] = "━━━━━━━━━━━━━━━━━━";
-        $lines[] = "📄 Nota lengkap: " . route('transaksi.print', ['transaksi' => $transaksi->id_transaksi, 'jumlah_bayar' => $qris->amount]);
-        $lines[] = "";
-        $lines[] = "Terima kasih telah percaya! 🙏";
-        $lines[] = "_Kura Kura Laundry - Subang_";
+        $transaksi->loadMissing(['pelanggan', 'detailTransaksi.layanan', 'pembayaran']);
+        $layanan = $transaksi->detailTransaksi->map(function ($detail) {
+            $nama = $detail->layanan?->nama_layanan ?? 'Layanan';
+            return '• ' . $nama . ': ' . $detail->jumlah_formatted . ' x ' . $detail->harga_satuan_formatted . ' = ' . $detail->subtotal_formatted;
+        })->implode("\n");
+        $totalTerbayar = (float) $transaksi->total_dibayar;
+        $sisa = (float) $transaksi->sisa_tagihan_aktual;
+        $status = $transaksi->status_pembayaran_label;
+        $notaUrl = route('transaksi.print', ['transaksi' => $transaksi->id_transaksi, 'jumlah_bayar' => $qris->amount]);
 
-        return implode("\n", $lines);
+        return implode("\n", [
+            '🧺 *KURA KURA LAUNDRY*',
+            'Nota: *' . $transaksi->no_nota . '*',
+            'Pelanggan: ' . ($transaksi->pelanggan?->nama ?? '-'),
+            'Rincian layanan:', $layanan ?: '• -',
+            'Total tagihan: Rp ' . number_format((float) $transaksi->total_harga, 0, ',', '.'),
+            'Sudah dibayar: Rp ' . number_format($totalTerbayar, 0, ',', '.'),
+            'Nominal QRIS ini: Rp ' . number_format((float) $qris->amount, 0, ',', '.'),
+            'Sisa tagihan: Rp ' . number_format($sisa, 0, ',', '.'),
+            'Status pembayaran: *' . strtoupper($status) . '*',
+            'Tanggal: ' . ($transaksi->tanggal_transaksi?->format('d/m/Y H:i') ?? '-'),
+            'Nota lengkap: ' . $notaUrl,
+            'Terima kasih telah menggunakan Kura Kura Laundry 🙏',
+        ]);
     }
 
     /**

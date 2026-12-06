@@ -371,6 +371,26 @@ class QrisGatewayTest extends TestCase
         $this->assertDatabaseCount('pembayaran', 0);
     }
 
+    public function test_kirim_whatsapp_memuat_ringkasan_nota_dan_url_gambar_qris(): void
+    {
+        $user = $this->createUser();
+        $transaksi = $this->createTransaksiBelumBayar($user);
+        $qris = $this->buatQris($transaksi, $user, 'WA', 80000, QrisTransaksi::STATUS_PAID);
+        config(['services.fonnte.token' => 'test-token', 'services.fonnte.url' => 'https://api.fonnte.com/send', 'services.fonnte.sandbox_mode' => false]);
+        Http::fake(['api.fonnte.com/send' => Http::response(['status' => true], 200)]);
+
+        $response = $this->actingAs($user)->withoutMiddleware(VerifyCsrfToken::class)
+            ->postJson(route('transaksi.whatsapp', $transaksi->id_transaksi), ['order_id' => $qris->order_id]);
+
+        $response->assertOk()->assertJson(['success' => true]);
+        Http::assertSent(fn ($request) => $request->url() === 'https://api.fonnte.com/send'
+            && $request['target'] === '6281234567890'
+            && str_contains($request['message'], 'Total tagihan: Rp 80.000')
+            && str_contains($request['message'], 'Nominal QRIS ini: Rp 80.000')
+            && str_starts_with($request['url'], 'https://')
+            && $request['filename'] === 'QRIS-' . $transaksi->no_nota . '.png');
+    }
+
     public function test_webhook_settlement_valid_signature_mencatat_pembayaran(): void
     {
         $user = $this->createUser();

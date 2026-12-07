@@ -185,43 +185,6 @@
                             <i class="bi bi-box-arrow-in-right me-1"></i> Masuk ke Sistem
                         </button>
                     </form>
-
-                    <!-- Panel Pintasan Pengujian Role -->
-                    <div class="pt-3 border-top">
-                        <div class="d-flex align-items-center justify-content-center mb-3">
-                            <span class="small fw-bold text-secondary">
-                                <i class="bi bi-terminal-fill text-purple me-1"></i> Pintasan Pengujian Akun (Klik untuk Isi Otomatis)
-                            </span>
-                        </div>
-                        <div class="row g-2">
-                            <div class="col-sm-6">
-                                <button type="button"
-                                        class="quick-role-btn"
-                                        data-role-name="Owner"
-                                        data-fill-email="owner@kurakuralaundry.com"
-                                        data-fill-password="password123">
-                                    <div class="d-flex align-items-center justify-content-between">
-                                        <span class="fw-bold small text-dark"><i class="bi bi-person-vcard text-purple me-1"></i> Akun Owner</span>
-                                        <span class="badge bg-purple-soft" style="font-size: 0.65rem;">Full Akses</span>
-                                    </div>
-                                    <div class="text-muted mt-1" style="font-size: 0.72rem;">owner@kurakuralaundry.com</div>
-                                </button>
-                            </div>
-                            <div class="col-sm-6">
-                                <button type="button"
-                                        class="quick-role-btn"
-                                        data-role-name="Admin Operasional"
-                                        data-fill-email="admin@kurakuralaundry.com"
-                                        data-fill-password="password123">
-                                    <div class="d-flex align-items-center justify-content-between">
-                                        <span class="fw-bold small text-dark"><i class="bi bi-person-gear text-secondary me-1"></i> Akun Admin</span>
-                                        <span class="badge bg-secondary-subtle text-secondary" style="font-size: 0.65rem;">Operasional</span>
-                                    </div>
-                                    <div class="text-muted mt-1" style="font-size: 0.72rem;">admin@kurakuralaundry.com</div>
-                                </button>
-                            </div>
-                        </div>
-                    </div>
                 </div>
             </div>
         </div>

@@ -47,20 +47,6 @@
             </button>
         </form>
     @endif
-    <form action="{{ route('transaksi.destroy', $transaksi->id_transaksi) }}"
-          method="POST"
-          class="d-inline"
-          data-confirm-title="Hapus Nota Transaksi"
-          data-confirm-message="Apakah Anda yakin ingin menghapus nota '{{ $transaksi->no_nota }}' secara permanen? Hanya bisa hapus jika Belum Bayar & Diterima (salah input)."
-          data-confirm-btn="Ya, Hapus Nota"
-          data-confirm-variant="danger">
-        @csrf
-        @method('DELETE')
-        <button type="submit" class="btn btn-outline-danger">
-            <i class="bi bi-trash"></i>
-            <span>Hapus Nota</span>
-        </button>
-    </form>
     </div>
 </div>
 

@@ -74,7 +74,13 @@ Route::middleware('auth')->group(function () {
 
     // 4. Menu Operasional Bersama (Owner & Admin)
     Route::middleware('role:owner,admin')->group(function () {
-        Route::resource('pelanggan', PelangganController::class);
+        // Rute Pelanggan (tanpa destroy)
+        Route::get('/pelanggan', [PelangganController::class, 'index'])->name('pelanggan.index');
+        Route::get('/pelanggan/create', [PelangganController::class, 'create'])->name('pelanggan.create');
+        Route::post('/pelanggan', [PelangganController::class, 'store'])->name('pelanggan.store');
+        Route::get('/pelanggan/{pelanggan}', [PelangganController::class, 'show'])->name('pelanggan.show');
+        Route::get('/pelanggan/{pelanggan}/edit', [PelangganController::class, 'edit'])->name('pelanggan.edit');
+        Route::put('/pelanggan/{pelanggan}', [PelangganController::class, 'update'])->name('pelanggan.update');
         Route::post('/pelanggan/ajax', [PelangganController::class, 'storeAjax'])->name('pelanggan.store.ajax');
         Route::get('/customers', [PelangganController::class, 'index'])->name('customers.index');
 
@@ -84,7 +90,6 @@ Route::middleware('auth')->group(function () {
         Route::post('/transaksi', [TransaksiController::class, 'store'])->name('transaksi.store');
         Route::get('/transaksi/{transaksi}', [TransaksiController::class, 'show'])->name('transaksi.show');
         Route::get('/transaksi/{transaksi}/print', [TransaksiController::class, 'print'])->name('transaksi.print');
-        Route::delete('/transaksi/{transaksi}', [TransaksiController::class, 'destroy'])->name('transaksi.destroy');
         Route::post('/transaksi/{transaksi}/batalkan', [TransaksiController::class, 'batalkan'])->name('transaksi.batalkan');
         Route::get('/transactions', [TransaksiController::class, 'index'])->name('transactions.index');
 

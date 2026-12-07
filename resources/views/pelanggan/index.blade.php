@@ -108,7 +108,7 @@
                                 {{ $item->created_at ? $item->created_at->format('d M Y') : '-' }}
                             </td>
 
-                            <!-- Tombol Detail, Edit, dan Hapus -->
+                            <!-- Tombol Detail dan Edit -->
                             <td class="text-end pe-3">
                                 <div class="cell-actions d-inline-flex align-items-center gap-1">
                                     <a href="{{ route('pelanggan.show', $item->id_pelanggan) }}"
@@ -122,17 +122,6 @@
                                        title="Edit Pelanggan">
                                         <i class="bi bi-pencil-square"></i>
                                     </a>
-
-                                    <button type="button"
-                                            class="btn btn-table-action btn-outline-danger btn-delete-pelanggan"
-                                            data-bs-toggle="modal"
-                                            data-bs-target="#deletePelangganModal"
-                                            data-action="{{ route('pelanggan.destroy', $item->id_pelanggan) }}"
-                                            data-nama="{{ $item->nama }}"
-                                            data-telepon="{{ $item->no_telepon }}"
-                                            title="Hapus Pelanggan">
-                                        <i class="bi bi-trash3-fill"></i>
-                                    </button>
                                 </div>
                             </td>
                         </tr>
@@ -178,67 +167,7 @@
             </div>
         @endif
     </div>
-
-    <!-- Modal Konfirmasi Hapus Pelanggan -->
-    <div class="modal fade" id="deletePelangganModal" tabindex="-1" aria-labelledby="deletePelangganModalLabel" aria-hidden="true">
-        <div class="modal-dialog modal-dialog-centered">
-            <div class="modal-content border-0 shadow" style="border-radius: 16px;">
-                <div class="modal-header border-bottom-0 pb-0">
-                    <div class="d-flex align-items-center gap-2 text-danger">
-                        <i class="bi bi-exclamation-triangle-fill fs-4"></i>
-                        <h5 class="modal-title fw-bold" id="deletePelangganModalLabel">Konfirmasi Hapus Pelanggan</h5>
-                    </div>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button>
-                </div>
-                <div class="modal-body py-3">
-                    <p class="text-secondary mb-2">
-                        Apakah Anda yakin ingin menghapus data pelanggan berikut?
-                    </p>
-                    <div class="p-3 rounded-3 bg-light border mb-2">
-                        <div class="fw-bold text-dark" id="modalPelangganNama">-</div>
-                        <div class="small text-muted" id="modalPelangganTelepon">-</div>
-                    </div>
-                    <small class="text-muted d-block">
-                        <i class="bi bi-info-circle me-1"></i> Catatan: Pelanggan yang sudah memiliki riwayat transaksi otomatis dilindungi sistem dan tidak dapat dihapus.
-                    </small>
-                </div>
-                <div class="modal-footer border-top-0 pt-0">
-                    <button type="button" class="btn btn-light border" data-bs-dismiss="modal">Batal</button>
-                    <form id="deletePelangganForm" method="POST" action="">
-                        @csrf
-                        @method('DELETE')
-                        <button type="submit" class="btn btn-danger px-4">
-                            <i class="bi bi-trash3-fill me-1"></i> Ya, Hapus Data
-                        </button>
-                    </form>
-                </div>
-            </div>
-        </div>
-    </div>
 @endsection
 
 @push('scripts')
-    <script>
-        document.addEventListener('DOMContentLoaded', function () {
-            const deleteModal = document.getElementById('deletePelangganModal');
-            if (!deleteModal) return;
-
-            deleteModal.addEventListener('show.bs.modal', function (event) {
-                const button = event.relatedTarget;
-                if (!button) return;
-
-                const actionUrl = button.getAttribute('data-action');
-                const nama = button.getAttribute('data-nama');
-                const telepon = button.getAttribute('data-telepon');
-
-                const form = document.getElementById('deletePelangganForm');
-                const namaEl = document.getElementById('modalPelangganNama');
-                const teleponEl = document.getElementById('modalPelangganTelepon');
-
-                if (form) form.setAttribute('action', actionUrl);
-                if (namaEl) namaEl.textContent = nama;
-                if (teleponEl) teleponEl.textContent = 'No. WhatsApp: ' + telepon;
-            });
-        });
-    </script>
 @endpush

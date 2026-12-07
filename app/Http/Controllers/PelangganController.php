@@ -106,27 +106,4 @@ class PelangganController extends Controller
             ->route('pelanggan.index')
             ->with('success', 'Data pelanggan "' . $pelanggan->nama . '" berhasil diperbarui.');
     }
-
-    public function destroy(Pelanggan $pelanggan): RedirectResponse
-    {
-        $namaPelanggan = $pelanggan->nama;
-
-        try {
-            DB::transaction(function () use ($pelanggan) {
-                // Hapus transaksi terkait jika pelanggan dihapus setelah dikonfirmasi lewat modal peringatan
-                foreach ($pelanggan->transaksi()->get() as $trx) {
-                    $trx->delete();
-                }
-                $pelanggan->delete();
-            });
-
-            return redirect()
-                ->route('pelanggan.index')
-                ->with('success', 'Data pelanggan "' . $namaPelanggan . '" berhasil dihapus.');
-        } catch (\Throwable $e) {
-            return redirect()
-                ->route('pelanggan.index')
-                ->with('error', 'Gagal menghapus data pelanggan "' . $namaPelanggan . '".');
-        }
-    }
 }

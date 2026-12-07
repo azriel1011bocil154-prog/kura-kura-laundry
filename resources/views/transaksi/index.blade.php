@@ -176,18 +176,6 @@
                                 <button type="button" class="btn btn-sm btn-outline-success btn-table-action btn-kirim-wa-status" data-url="{{ route('transaksi.whatsapp', $trx->id_transaksi) }}" data-customer="{{ $trx->pelanggan->nama ?? 'Pelanggan' }}" data-status="{{ $trx->status_pembayaran_label }}" title="Kirim nota dan status pembayaran via WhatsApp">
                                     <i class="bi bi-whatsapp"></i>
                                 </button>
-                                <form action="{{ route('transaksi.destroy', $trx->id_transaksi) }}"
-                                      method="POST"
-                                      data-confirm-title="Hapus Nota Transaksi"
-                                      data-confirm-message="Apakah Anda yakin ingin menghapus nota '{{ $trx->no_nota }}' milik {{ $trx->pelanggan->nama ?? 'Pelanggan' }} beserta seluruh rinciannya?"
-                                      data-confirm-btn="Ya, Hapus Nota"
-                                      data-confirm-variant="danger">
-                                    @csrf
-                                    @method('DELETE')
-                                    <button type="submit" class="btn btn-sm btn-outline-danger btn-table-action" title="Hapus nota">
-                                        <i class="bi bi-trash"></i>
-                                    </button>
-                                </form>
                             </div>
                         </td>
                     </tr>

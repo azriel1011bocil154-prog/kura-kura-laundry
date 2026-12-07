@@ -263,10 +263,32 @@ class TransaksiController extends Controller
     }
 
     /**
-     * destroy: Menghapus nota transaksi beserta detail dan riwayatnya jika terjadi salah input.
+     * destroy: Menghapus nota transaksi hanya jika BELUM BAYAR & DITERIMA (salah input).
+     * Transaksi yang sudah DP/Lunas atau status pesanan berjalan TIDAK BISA dihapus
+     * agar data pendapatan & riwayat tetap utuh. Gunakan status "Dibatalkan" sebagai gantinya.
      */
     public function destroy(Transaksi $transaksi): RedirectResponse
     {
+        // Cek apakah boleh dihapus: hanya Belum Bayar + Diterima (baru dibuat, belum bayar, belum proses)
+        $bolehHapus = $transaksi->status_pembayaran === self::BAYAR_BELUM_BAYAR
+            && $transaksi->status_pesanan === 'Diterima'
+            && $transaksi->pembayaran()->count() === 0;
+
+        if (! $bolehHapus) {
+            $alasan = [];
+            if ($transaksi->status_pembayaran !== self::BAYAR_BELUM_BAYAR) {
+                $alasan[] = 'sudah ada pembayaran (DP/Lunas)';
+            }
+            if ($transaksi->status_pesanan !== 'Diterima') {
+                $alasan[] = 'status pesanan sudah berjalan (' . $transaksi->status_pesanan . ')';
+            }
+            if ($transaksi->pembayaran()->count() > 0) {
+                $alasan[] = 'punya riwayat pembayaran';
+            }
+
+            return back()->with('error', 'Nota ' . $transaksi->no_nota . ' tidak bisa dihapus: ' . implode(', ', $alasan) . '. Gunakan status "Dibatalkan" jika ingin membatalkan.');
+        }
+
         $noNota = $transaksi->no_nota;
 
         DB::transaction(function () use ($transaksi) {
@@ -285,7 +307,7 @@ class TransaksiController extends Controller
 
         return redirect()
             ->route('transaksi.index')
-            ->with('success', 'Nota transaksi ' . $noNota . ' berhasil dihapus.');
+            ->with('success', 'Nota transaksi ' . $noNota . ' berhasil dihapus (hanya nota baru yang belum bayar & belum proses).');
     }
 
     /**

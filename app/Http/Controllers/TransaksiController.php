@@ -311,6 +311,63 @@ class TransaksiController extends Controller
     }
 
     /**
+     * batalkan: Set status transaksi ke "Dibatalkan".
+     * Hanya boleh dibatalkan jika belum "Sudah Diambil" (selesai total).
+     * Mencatat riwayat status & kirim notifikasi WA ke pelanggan.
+     */
+    public function batalkan(Request $request, Transaksi $transaksi): RedirectResponse
+    {
+        if ($transaksi->status_pesanan === 'Sudah Diambil') {
+            return back()->with('error', 'Transaksi ' . $transaksi->no_nota . ' sudah "Sudah Diambil", tidak bisa dibatalkan.');
+        }
+
+        if ($transaksi->status_pesanan === 'Dibatalkan') {
+            return back()->with('warning', 'Transaksi ' . $transaksi->no_nota . ' sudah berstatus "Dibatalkan".');
+        }
+
+        $oldStatus = $transaksi->status_pesanan;
+
+        DB::transaction(function () use ($transaksi, $oldStatus) {
+            $transaksi->status_pesanan = 'Dibatalkan';
+            $transaksi->save();
+
+            // Catat riwayat status untuk setiap detail
+            foreach ($transaksi->detailTransaksi as $detail) {
+                \App\Models\RiwayatStatusPesanan::create([
+                    'id_detail'   => $detail->id_detail,
+                    'id_transaksi' => $transaksi->id_transaksi,
+                    'status_sebelum' => $detail->status_proses_aktif,
+                    'status_sesudah' => 'Dibatalkan',
+                    'diubah_oleh'   => auth()->id(),
+                    'keterangan'    => 'Transaksi dibatalkan oleh ' . (auth()->user()->name ?? 'Owner/Admin'),
+                ]);
+            }
+        });
+
+        // Kirim notifikasi WA ke pelanggan (opsional, non-blocking)
+        try {
+            if ($transaksi->pelanggan?->no_telepon && config('services.fonnte.token')) {
+                $pesan = "Halo *{$transaksi->pelanggan->nama}*, pesanan *{$transaksi->no_nota}* telah *DIBATALKAN*.\n"
+                    . "Status sebelumnya: *{$oldStatus}*\n"
+                    . "Alasan: Dibatalkan oleh admin/owner.\n"
+                    . "Jika ada pertanyaan, hubungi kami. Terima kasih.\n"
+                    . "— *Kura Kura Laundry*";
+
+                $this->fonnteService->kirimWhatsApp(
+                    nomorTujuan: $transaksi->pelanggan->no_telepon,
+                    pesan: $pesan,
+                    idTransaksi: $transaksi->id_transaksi,
+                    statusTrigger: 'Dibatalkan'
+                );
+            }
+        } catch (\Throwable $e) {
+            \Log::warning('Gagal kirim WA batalkan: ' . $e->getMessage());
+        }
+
+        return back()->with('success', 'Transaksi ' . $transaksi->no_nota . ' berhasil dibatalkan (status: Dibatalkan). Data pendapatan & riwayat tetap tercatat.');
+    }
+
+    /**
      * generateQris: Membuat QRIS dinamis via Midtrans untuk transaksi yang dipilih.
      */
     public function generateQris(Request $request, Transaksi $transaksi, MidtransQrisService $midtransQrisService): JsonResponse|RedirectResponse

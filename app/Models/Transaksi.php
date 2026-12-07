@@ -40,6 +40,7 @@ class Transaksi extends Model
         'Siap Diambil',
         'Sebagian Diambil',
         'Sudah Diambil',
+        'Dibatalkan',
     ];
 
     protected $fillable = [
@@ -222,6 +223,7 @@ class Transaksi extends Model
             'Siap Diambil'     => 'success',
             'Sebagian Diambil' => 'primary',
             'Sudah Diambil'    => 'dark',
+            'Dibatalkan'       => 'danger',
             default            => 'secondary',
         };
     }

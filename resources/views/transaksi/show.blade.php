@@ -28,24 +28,39 @@
     </div>
 
     <div class="d-flex flex-wrap gap-2">
-        <a id="linkPrintNotaQris" href="{{ route('transaksi.print', $transaksi->id_transaksi) }}{{ $lockedQrisAmount !== null ? '?jumlah_bayar=' . urlencode((string) $lockedQrisAmount) : '' }}" target="_blank" class="btn btn-success">
-            <i class="bi bi-whatsapp"></i>
-            <span>Cetak / Download Nota &amp; QRIS (WA)</span>
-        </a>
-        <form action="{{ route('transaksi.destroy', $transaksi->id_transaksi) }}"
+    <a id="linkPrintNotaQris" href="{{ route('transaksi.print', $transaksi->id_transaksi) }}{{ $lockedQrisAmount !== null ? '?jumlah_bayar=' . urlencode((string) $lockedQrisAmount) : '' }}" target="_blank" class="btn btn-success">
+        <i class="bi bi-whatsapp"></i>
+        <span>Cetak / Download Nota &amp; QRIS (WA)</span>
+    </a>
+    @if ($transaksi->status_pesanan !== 'Sudah Diambil' && $transaksi->status_pesanan !== 'Dibatalkan')
+        <form action="{{ route('transaksi.batalkan', $transaksi->id_transaksi) }}"
               method="POST"
               class="d-inline"
-              data-confirm-title="Hapus Nota Transaksi"
-              data-confirm-message="Apakah Anda yakin ingin menghapus nota '{{ $transaksi->no_nota }}' secara permanen?"
-              data-confirm-btn="Ya, Hapus Nota"
-              data-confirm-variant="danger">
+              data-confirm-title="Batalkan Transaksi"
+              data-confirm-message="Yakin ingin membatalkan transaksi '{{ $transaksi->no_nota }}'? Status akan diubah ke \"Dibatalkan\", data pendapatan & riwayat tetap tercatat. Pelanggan akan mendapat notifikasi WA."
+              data-confirm-btn="Ya, Batalkan"
+              data-confirm-variant="warning">
             @csrf
-            @method('DELETE')
-            <button type="submit" class="btn btn-outline-danger">
-                <i class="bi bi-trash"></i>
-                <span>Hapus Nota</span>
+            <button type="submit" class="btn btn-outline-warning">
+                <i class="bi bi-x-circle"></i>
+                <span>Batalkan Transaksi</span>
             </button>
         </form>
+    @endif
+    <form action="{{ route('transaksi.destroy', $transaksi->id_transaksi) }}"
+          method="POST"
+          class="d-inline"
+          data-confirm-title="Hapus Nota Transaksi"
+          data-confirm-message="Apakah Anda yakin ingin menghapus nota '{{ $transaksi->no_nota }}' secara permanen? Hanya bisa hapus jika Belum Bayar & Diterima (salah input)."
+          data-confirm-btn="Ya, Hapus Nota"
+          data-confirm-variant="danger">
+        @csrf
+        @method('DELETE')
+        <button type="submit" class="btn btn-outline-danger">
+            <i class="bi bi-trash"></i>
+            <span>Hapus Nota</span>
+        </button>
+    </form>
     </div>
 </div>
 

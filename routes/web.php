@@ -85,6 +85,7 @@ Route::middleware('auth')->group(function () {
         Route::get('/transaksi/{transaksi}', [TransaksiController::class, 'show'])->name('transaksi.show');
         Route::get('/transaksi/{transaksi}/print', [TransaksiController::class, 'print'])->name('transaksi.print');
         Route::delete('/transaksi/{transaksi}', [TransaksiController::class, 'destroy'])->name('transaksi.destroy');
+        Route::post('/transaksi/{transaksi}/batalkan', [TransaksiController::class, 'batalkan'])->name('transaksi.batalkan');
         Route::get('/transactions', [TransaksiController::class, 'index'])->name('transactions.index');
 
         // Rute Proses Pesanan & WhatsApp (Disatukan ke Transaksi)
